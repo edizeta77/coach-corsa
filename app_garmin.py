@@ -15,8 +15,8 @@ SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
 
 PROFILO_UTENTE = """
-- Nome: Ennio Di Zazzo
-- Data di nascita: 20/09/1977 (49 anni)
+- Nome: Edizeta77
+- Data di nascita: 1977 
 - Altezza: 166 cm
 - Obiettivo primario: Dimagrimento e riduzione del girovita (controllo cortisolo).
 - Obiettivo secondario: Miglioramento graduale del passo.
