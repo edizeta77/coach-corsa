@@ -416,7 +416,7 @@ def render_led(titolo, colore, descrizione):
     luce, bordo = mappa.get(colore.upper(), ("#9ca3af", "#4b5563"))
     box = (
         f'<div style="border:2px solid {bordo};border-radius:10px;'
-        f'padding:12px;display:flex;align-items:center;gap:12px;">'
+        f'padding:12px;display:flex;align-items:center;gap:12px;height:100%;">'
         f'<div style="width:24px;height:24px;min-width:24px;'
         f'border-radius:50%;background:{luce};box-shadow:0 0 10px {luce};">'
         f'</div><div><b>{titolo}</b><br>'
@@ -424,9 +424,36 @@ def render_led(titolo, colore, descrizione):
     )
     st.markdown(box, unsafe_allow_html=True)
 
+def render_termometro_stress(colore, descrizione):
+    mappa = {
+        "VERDE": ("#22c55e", "#166534", "30%"),
+        "GIALLO": ("#eab308", "#854d0e", "62%"),
+        "ROSSO": ("#ef4444", "#991b1b", "95%")
+    }
+    luce, bordo, livello = mappa.get(
+        colore.upper(), ("#9ca3af", "#4b5563", "50%")
+    )
+    box = (
+        f'<div style="border:2px solid {bordo};border-radius:10px;'
+        f'padding:12px;height:100%;">'
+        f'<div style="display:flex;align-items:center;gap:8px;'
+        f'margin-bottom:6px;">'
+        f'<div style="width:14px;height:14px;min-width:14px;'
+        f'border-radius:50%;background:{luce};box-shadow:0 0 8px {luce};">'
+        f'</div><b>Termometro Stress</b></div>'
+        f'<div style="width:100%;height:12px;background:#e5e7eb;'
+        f'border-radius:999px;overflow:hidden;border:1px solid {bordo};'
+        f'margin-bottom:6px;">'
+        f'<div style="width:{livello};height:100%;background:{luce};'
+        f'border-radius:999px;"></div></div>'
+        f'<span style="font-size:13px;">{descrizione}</span></div>'
+    )
+    st.markdown(box, unsafe_allow_html=True)
+
 def estrai_led_e_testo(risposta_grezza):
     led_dim = "GIALLO"
     led_all = "GIALLO"
+    term_stress = "GIALLO"
     righe_pulite = []
     for riga in risposta_grezza.splitlines():
         riga_up = riga.strip().upper()
@@ -446,9 +473,17 @@ def estrai_led_e_testo(risposta_grezza):
                 led_all = "ROSSO"
             else:
                 led_all = "GIALLO"
+        elif riga_up.startswith("TERMOMETRO_STRESS:"):
+            val = riga_up.split(":", 1)[1].strip()
+            if "VERDE" in val:
+                term_stress = "VERDE"
+            elif "ROSSO" in val:
+                term_stress = "ROSSO"
+            else:
+                term_stress = "GIALLO"
         else:
             righe_pulite.append(riga)
-    return led_dim, led_all, "\n".join(righe_pulite).strip()
+    return led_dim, led_all, term_stress, "\n".join(righe_pulite).strip()
 
 def analyze_run(dati_json):
     prompt = (
@@ -459,12 +494,16 @@ def analyze_run(dati_json):
         "Dati completi (corsa attuale, dinamiche, passi, sonno, HRV, stress, "
         "prontezza allenamento, riepilogo mensile e misure corporee):\n"
         f"{dati_json}\n\n"
-        "PRIME DUE RIGHE OBBLIGATORIE (scegli solo VERDE, GIALLO o ROSSO):\n"
+        "PRIME TRE RIGHE OBBLIGATORIE (scegli solo VERDE, GIALLO o ROSSO):\n"
         "LED_DIMAGRIMENTO: [VERDE se giornata positiva per dimagrire tra "
         "corsa, passi e recupero, GIALLO se a meta, ROSSO se negativa o "
         "rischio cortisolo]\n"
         "LED_ALLENAMENTO: [VERDE se allenamento positivo per i 49 anni, "
-        "GIALLO se a meta, ROSSO se scarso o troppo tassante]\n\n"
+        "GIALLO se a meta, ROSSO se scarso o troppo tassante]\n"
+        "TERMOMETRO_STRESS: [VERDE se stai recuperando bene tra corsa "
+        "controllata e stress/sonno/HRV giornalieri bassi, GIALLO se stress "
+        "medio o sforzo moderato, ROSSO se stress alto nella corsa e/o nella "
+        "giornata con rischio accumulo cortisolo]\n\n"
         "Subito dopo, scrivi l'analisi seguendo rigorosamente questi 4 punti:\n\n"
         "1. **Verdetto sulla giornata (Positiva o Negativa):**\n"
         "Dichiara subito se la giornata nel complesso (sommando corsa, passi "
@@ -522,9 +561,9 @@ if st.session_state.get('salute_oggi'):
     st.info(
         f"Oggi -> Passi: {s_oggi.get('passi_totali', 'N/D')} | "
         f"FC Riposo: {s_oggi.get('fc_riposo_bpm', 'N/D')} bpm | "
+        f"Stress: {s_oggi.get('stress_medio', 'N/D')} | "
         f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')} ore | "
-        f"HRV Notte: {s_oggi.get('hrv_media_notte', 'N/D')} | "
-        f"Prontezza: {s_oggi.get('prontezza_allenamento_score', 'N/D')}"
+        f"HRV Notte: {s_oggi.get('hrv_media_notte', 'N/D')}"
     )
 
 if st.session_state.get('runs'):
@@ -567,7 +606,7 @@ if st.session_state.get('runs'):
             st.session_state['risposta_domanda'] = None
 
     if st.session_state.get('ultima_analisi'):
-        led_dim, led_all, testo = estrai_led_e_testo(
+        led_dim, led_all, term_stress, testo = estrai_led_e_testo(
             st.session_state['ultima_analisi']
         )
         st.markdown("### Risultato dell'analisi")
@@ -582,12 +621,19 @@ if st.session_state.get('runs'):
             "GIALLO": "Allenamento a meta",
             "ROSSO": "Allenamento negativo"
         }
+        testi_stress = {
+            "VERDE": "Stai recuperando bene",
+            "GIALLO": "Stress medio",
+            "ROSSO": "Stress alto (corsa e giornata)"
+        }
 
-        c1, c2 = st.columns(2)
+        c1, c2, c3 = st.columns(3)
         with c1:
             render_led("Dimagrimento", led_dim, testi_dim[led_dim])
         with c2:
             render_led("Allenamento", led_all, testi_all[led_all])
+        with c3:
+            render_termometro_stress(term_stress, testi_stress[term_stress])
 
         st.markdown("")
         st.write(testo)
