@@ -316,6 +316,17 @@ def build_monthly_summary(all_runs):
         })
     return riepilogo_mensile
 
+def build_today_only_json(salute_oggi, passi_7gg, all_runs):
+    pacchetto = {
+        "data_odierna": date.today().isoformat(),
+        "tipo_analisi": "Solo giornata di oggi (passi, stress, sonno, recupero)",
+        "salute_sonno_hrv_oggi": salute_oggi,
+        "ultimi_7_giorni_passi_e_stress": passi_7gg,
+        "confronto_mensile_corse": build_monthly_summary(all_runs),
+        "storico_misure_corporee": carica_misure()[:10]
+    }
+    return json.dumps(pacchetto, ensure_ascii=False)
+
 def get_clean_run_data(client, run_summary, all_runs):
     act_id = run_summary.get('activityId')
     data_corsa = run_summary.get('startTimeLocal', '')[:10]
@@ -485,6 +496,39 @@ def estrai_led_e_testo(risposta_grezza):
             righe_pulite.append(riga)
     return led_dim, led_all, term_stress, "\n".join(righe_pulite).strip()
 
+def analyze_today_wellness(dati_json):
+    prompt = (
+        "Agisci esplicitamente come un esperto dietologo sportivo e coach "
+        "di corsa.\n"
+        f"Profilo atleta:\n{PROFILO_UTENTE}\n"
+        "Usa un linguaggio semplice, diretto e concreto, senza termini tecnici.\n\n"
+        "L'atleta oggi NON ha selezionato una corsa ma vuole valutare la "
+        "giornata di oggi (passi quotidiani, calorie attive, stress medio, "
+        "FC a riposo, sonno/HRV se presenti, andamento ultimi 7 giorni e "
+        "misure corporee):\n"
+        f"{dati_json}\n\n"
+        "PRIME TRE RIGHE OBBLIGATORIE (scegli solo VERDE, GIALLO o ROSSO):\n"
+        "LED_DIMAGRIMENTO: [VERDE se i passi di oggi e il movimento "
+        "aiutano il dimagrimento, GIALLO se nella media, ROSSO se pochi "
+        "passi o troppo stress]\n"
+        "LED_ALLENAMENTO: [VERDE se il recupero muscolare/cardiaco oggi e "
+        "ottimo per preparare la prossima corsa, GIALLO se discreto, ROSSO "
+        "se serve ancora riposo]\n"
+        "TERMOMETRO_STRESS: [VERDE se stress basso e buon recupero, GIALLO "
+        "se stress medio, ROSSO se stress alto nella giornata con rischio "
+        "cortisolo]\n\n"
+        "Subito dopo, rispondi in 3 punti brevi e chiari:\n"
+        "1. **Bilancio di oggi (Passi e Dimagrimento):** Valuta i passi "
+        "fatti oggi rispetto al suo obiettivo di perdere pancia e allo "
+        "storico degli ultimi 7 giorni.\n"
+        "2. **Livello di Stress e Recupero:** Commenta lo stress giornaliero, "
+        "la frequenza cardiaca a riposo ed eventuali dati notturni.\n"
+        "3. **Consiglio pratico per stasera e per la prossima corsa:** "
+        "Indica cosa mangiare/fare stasera per abbassare il cortisolo (no "
+        "carne bianca) e se e pronto per correre domani o deve riposare."
+    )
+    return call_gemini_with_fallback(prompt)
+
 def analyze_run(dati_json):
     prompt = (
         "Agisci esplicitamente come un esperto dietologo sportivo e coach "
@@ -536,7 +580,7 @@ def ask_followup(dati_json, prima_analisi, domanda):
         f"Atleta:\n{PROFILO_UTENTE}\n"
         "Rispondi in modo semplice e diretto, senza termini tecnici.\n"
         f"Dati completi:\n{dati_json}\n"
-        f"Analisi precedente:\n{prima_analisi}\n"
+        f"Analisi precedente (se presente):\n{prima_analisi}\n"
         f"Domanda dell'atleta: {domanda}"
     )
     return call_gemini_with_fallback(prompt)
@@ -545,13 +589,18 @@ if st.button("Scarica corse (ultimi mesi) e dati salute da Garmin"):
     with st.spinner("Scarico corse, passi, sonno, HRV e stress da Garmin..."):
         try:
             garmin = get_garmin_client()
-            st.session_state['runs'] = get_recent_runs(garmin, limit=60)
-            st.session_state['salute_oggi'] = get_daily_wellness(
-                garmin, date.today().isoformat()
-            )
+            runs_scaricate = get_recent_runs(garmin, limit=60)
+            salute_oggi = get_daily_wellness(garmin, date.today().isoformat())
+            passi_7gg = get_last_7_days_steps(garmin)
+
+            st.session_state['runs'] = runs_scaricate
+            st.session_state['salute_oggi'] = salute_oggi
+            st.session_state['passi_7gg'] = passi_7gg
             st.session_state['ultima_analisi'] = None
             st.session_state['risposta_domanda'] = None
-            st.session_state['dati_json_correnti'] = None
+            st.session_state['dati_json_correnti'] = build_today_only_json(
+                salute_oggi, passi_7gg, runs_scaricate
+            )
             st.success("Dati Garmin aggiornati!")
         except Exception as e:
             st.error(f"Errore di connessione: {e}")
@@ -565,6 +614,19 @@ if st.session_state.get('salute_oggi'):
         f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')} ore | "
         f"HRV Notte: {s_oggi.get('hrv_media_notte', 'N/D')}"
     )
+
+    if st.button("Analizza giornata di oggi (Passi, Stress e Recupero)"):
+        with st.spinner("Analisi della giornata di oggi in corso..."):
+            dati_oggi_json = build_today_only_json(
+                s_oggi,
+                st.session_state.get('passi_7gg', []),
+                st.session_state.get('runs', [])
+            )
+            st.session_state['dati_json_correnti'] = dati_oggi_json
+            st.session_state['ultima_analisi'] = analyze_today_wellness(
+                dati_oggi_json
+            )
+            st.session_state['risposta_domanda'] = None
 
 if st.session_state.get('runs'):
     runs = st.session_state['runs']
@@ -587,7 +649,6 @@ if st.session_state.get('runs'):
         st.session_state['corsa_corrente'] = selected_label
         st.session_state['ultima_analisi'] = None
         st.session_state['risposta_domanda'] = None
-        st.session_state['dati_json_correnti'] = None
 
     passo_display = format_passo(selected_run.get('averageSpeed', 0)).replace(" min", "")
 
@@ -605,51 +666,56 @@ if st.session_state.get('runs'):
             st.session_state['ultima_analisi'] = analyze_run(dati_json)
             st.session_state['risposta_domanda'] = None
 
-    if st.session_state.get('ultima_analisi'):
-        led_dim, led_all, term_stress, testo = estrai_led_e_testo(
-            st.session_state['ultima_analisi']
-        )
-        st.markdown("### Risultato dell'analisi")
+if st.session_state.get('ultima_analisi'):
+    led_dim, led_all, term_stress, testo = estrai_led_e_testo(
+        st.session_state['ultima_analisi']
+    )
+    st.markdown("### Risultato dell'analisi")
 
-        testi_dim = {
-            "VERDE": "Giornata positiva per dimagrire",
-            "GIALLO": "Giornata discreta (a meta)",
-            "ROSSO": "Negativa / Rischio cortisolo"
-        }
-        testi_all = {
-            "VERDE": "Allenamento positivo",
-            "GIALLO": "Allenamento a meta",
-            "ROSSO": "Allenamento negativo"
-        }
-        testi_stress = {
-            "VERDE": "Stai recuperando bene",
-            "GIALLO": "Stress medio",
-            "ROSSO": "Stress alto (corsa e giornata)"
-        }
+    testi_dim = {
+        "VERDE": "Giornata positiva per dimagrire",
+        "GIALLO": "Giornata discreta (a meta)",
+        "ROSSO": "Negativa / Rischio cortisolo"
+    }
+    testi_all = {
+        "VERDE": "Allenamento positivo",
+        "GIALLO": "Allenamento a meta",
+        "ROSSO": "Allenamento negativo"
+    }
+    testi_stress = {
+        "VERDE": "Stai recuperando bene",
+        "GIALLO": "Stress medio",
+        "ROSSO": "Stress alto (corsa e giornata)"
+    }
 
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            render_led("Dimagrimento", led_dim, testi_dim[led_dim])
-        with c2:
-            render_led("Allenamento", led_all, testi_all[led_all])
-        with c3:
-            render_termometro_stress(term_stress, testi_stress[term_stress])
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        render_led("Dimagrimento", led_dim, testi_dim[led_dim])
+    with c2:
+        render_led("Allenamento", led_all, testi_all[led_all])
+    with c3:
+        render_termometro_stress(term_stress, testi_stress[term_stress])
 
-        st.markdown("")
-        st.write(testo)
+    st.markdown("")
+    st.write(testo)
 
-        st.markdown("---")
-        st.markdown("### Fai una domanda al Dietologo / Coach")
-        domanda = st.text_input("Scrivi qui la tua domanda:")
-        if st.button("Invia domanda"):
-            if domanda.strip():
-                with st.spinner("Risposta in corso..."):
-                    dati_json = st.session_state.get('dati_json_correnti', '')
-                    risp = ask_followup(dati_json, testo, domanda)
-                    st.session_state['risposta_domanda'] = risp
-            else:
-                st.warning("Scrivi prima una domanda.")
+# --- CHAT SEMPRE DISPONIBILE DOPO LA SINCRONIZZAZIONE ---
+if st.session_state.get('salute_oggi') or st.session_state.get('runs'):
+    st.markdown("---")
+    st.markdown("### Fai una domanda al Dietologo / Coach")
+    domanda = st.text_input(
+        "Chiedi qualsiasi cosa su passi, stress, alimentazione o corsa:"
+    )
+    if st.button("Invia domanda"):
+        if domanda.strip():
+            with st.spinner("Risposta in corso..."):
+                dati_json = st.session_state.get('dati_json_correnti', '')
+                analisi_prec = st.session_state.get('ultima_analisi', 'Nessuna')
+                risp = ask_followup(dati_json, analisi_prec, domanda)
+                st.session_state['risposta_domanda'] = risp
+        else:
+            st.warning("Scrivi prima una domanda.")
 
-        if st.session_state.get('risposta_domanda'):
-            st.markdown("#### Risposta")
-            st.write(st.session_state['risposta_domanda'])
+    if st.session_state.get('risposta_domanda'):
+        st.markdown("#### Risposta")
+        st.write(st.session_state['risposta_domanda'])
