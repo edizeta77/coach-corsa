@@ -264,7 +264,7 @@ def format_passo(vel_ms):
         return f"{minuti}:{secondi:02d} min/km"
     return "N/D"
     def build_monthly_summary(all_runs):
-mesi = {}
+    mesi = {}
     for r in all_runs:
         mese = r.get('startTimeLocal', '')[:7]
         if not mese:
