@@ -558,7 +558,7 @@ def ask_followup(dati_json, prima_analisi, domanda):
     )
     return call_gemini_with_fallback(prompt)
     try:
-    storico_misure = carica_misure()
+        storico_misure = carica_misure()
     ultima_misura = storico_misure[0] if storico_misure and isinstance(storico_misure[0], dict) else {}
 
     with st.expander("Peso Mattutino e Misure Corporee (Sync con Garmin)", expanded=True):
