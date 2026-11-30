@@ -2,7 +2,7 @@ import os
 import json
 import math
 import traceback
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import streamlit as st
 from garminconnect import Garmin
@@ -263,8 +263,9 @@ def format_passo(vel_ms):
         secondi = int((min_tot - minuti) * 60)
         return f"{minuti}:{secondi:02d} min/km"
     return "N/D"
-    def build_monthly_summary(all_runs):
-        mesi = {}
+
+def build_monthly_summary(all_runs):
+    mesi = {}
     for r in all_runs:
         mese = r.get('startTimeLocal', '')[:7]
         if not mese:
@@ -557,7 +558,8 @@ def ask_followup(dati_json, prima_analisi, domanda):
         f"Domanda dell'atleta: {domanda}"
     )
     return call_gemini_with_fallback(prompt)
-    def avvia_app():
+
+def avvia_app():
     try:
         storico_misure = carica_misure()
         ultima_misura = storico_misure[0] if storico_misure and isinstance(storico_misure[0], dict) else {}
