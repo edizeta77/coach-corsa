@@ -34,11 +34,12 @@ div[data-testid="stButton"] button[kind="secondary"] {
     background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
     color: white;
 }
-.sezione-card {
-    background-color: #f8fafc;
-    border: 1px solid #e2e8f0;
+.box-post-corsa {
+    background-color: #ecfdf5;
+    border: 2px solid #16a34a;
     border-radius: 12px;
-    padding: 14px 16px;
+    padding: 16px;
+    margin-top: 12px;
     margin-bottom: 12px;
 }
 </style>
@@ -77,6 +78,7 @@ PROFILO_UTENTE = """
 - Altezza: 166 cm
 - Obiettivo primario: Dimagrimento e riduzione del girovita (controllo cortisolo).
 - Obiettivo secondario: Miglioramento graduale del passo.
+- Frequenza corsa: Variabile in base al recupero fisico e allo stress.
 - Preferenze alimentari: Non mangia carne bianca (pollo, tacchino, coniglio).
 """
 
@@ -95,17 +97,15 @@ def get_now_italia():
 
 def get_fascia_oraria_info(ora_dt):
     ora = ora_dt.hour
+    minuti = ora_dt.minute
     ora_str = ora_dt.strftime("%H:%M")
-    if ora < 6:
-        return ora_str, "NOTTE / PRIMA MATTINA (giornata appena iniziata dopo la mezzanotte)"
-    elif ora < 12:
-        return ora_str, "MATTINA (giornata in corso nelle prime ore, manca tutto il resto del giorno)"
-    elif ora < 15:
-        return ora_str, "PRANZO / PRIMO POMERIGGIO (giornata a meta, ancora in corso)"
-    elif ora < 19:
-        return ora_str, "POMERIGGIO (giornata in corso, manca ancora la serata)"
+    minuti_totali = ora * 60 + minuti
+    if minuti_totali < 14 * 60 + 30:
+        return ora_str, "PRIMA DELLE 14:30 -> CONSIGLIA COSA MANGIARE A PRANZO OGGI"
+    elif minuti_totali < 20 * 60:
+        return ora_str, "TRA LE 14:30 E LE 20:00 -> CONSIGLIA COSA MANGIARE A CENA STASERA"
     else:
-        return ora_str, "SERA (parte finale della giornata odierna)"
+        return ora_str, "DOPO LE 20:00 -> SERATA (eventuale tisana o spuntino leggero se necessario)"
 
 @st.cache_resource
 def get_garmin_client():
@@ -352,6 +352,7 @@ def estrai_riepilogo_corsa_singola(run_summary):
     return {
         "nome": run_summary.get('activityName', 'Corsa'),
         "data": run_summary.get('startTimeLocal', '')[:10],
+        "ora_inizio": run_summary.get('startTimeLocal', '')[11:16],
         "distanza_km": round(run_summary.get('distance', 0) / 1000, 2),
         "durata_minuti": round(run_summary.get('duration', 0) / 60, 1),
         "passo_medio": format_passo(run_summary.get('averageSpeed', 0)),
@@ -364,11 +365,11 @@ def estrai_riepilogo_corsa_singola(run_summary):
         "dislivello_m": round(run_summary.get('elevationGain', 0))
     }
 
-def get_yesterday_context(client, all_runs=None):
+def get_yesterday_context(client, recent_runs=None):
     ieri_str = (get_now_italia().date() - timedelta(days=1)).isoformat()
     corsa_ieri = "Nessuna corsa ieri"
-    if all_runs:
-        for r in all_runs:
+    if recent_runs:
+        for r in recent_runs:
             if r.get('startTimeLocal', '').startswith(ieri_str):
                 corsa_ieri = estrai_riepilogo_corsa_singola(r)
                 break
@@ -414,8 +415,9 @@ def get_clean_run_data(client, run_summary, all_runs):
     pacchetto = {
         "data_odierna": now_it.date().isoformat(),
         "ora_attuale_italia": ora_str,
-        "stato_giornata_analizzata": fascia_str if is_oggi else f"GIORNATA PASSATA ({data_corsa} - gia conclusa)",
+        "fascia_pasto_attuale": fascia_str,
         "corsa_effettuata": estrai_riepilogo_corsa_singola(run_summary),
+        "ha_corso_oggi": is_oggi,
         "parziali_km": parziali_puliti,
         "zone_cardiache_minuti": zone_pulite,
         "dati_giornata_analizzata": get_daily_wellness(client, data_corsa),
@@ -426,28 +428,29 @@ def get_clean_run_data(client, run_summary, all_runs):
     }
     return json.dumps(pacchetto, ensure_ascii=False)
 
-def build_today_only_json(client, salute_oggi, passi_7gg, all_runs=None):
+def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse):
     now_it = get_now_italia()
     oggi_str = now_it.date().isoformat()
     ora_str, fascia_str = get_fascia_oraria_info(now_it)
 
     corsa_di_oggi = None
-    if all_runs:
-        for r in all_runs:
+    if ultime_3_corse:
+        for r in ultime_3_corse:
             if r.get('startTimeLocal', '').startswith(oggi_str):
                 corsa_di_oggi = r
                 break
 
     if corsa_di_oggi is not None:
-        return get_clean_run_data(client, corsa_di_oggi, all_runs), True
+        return get_clean_run_data(client, corsa_di_oggi, ultime_3_corse), True
 
     pacchetto = {
         "data_odierna": oggi_str,
         "ora_attuale_italia": ora_str,
-        "stato_giornata_analizzata": fascia_str,
-        "corsa_effettuata": "Analisi giornaliera (corse non caricate o nessuna corsa oggi)",
+        "fascia_pasto_attuale": fascia_str,
+        "corsa_effettuata": "Nessuna corsa registrata oggi",
+        "ha_corso_oggi": False,
         "dati_giornata_analizzata": salute_oggi,
-        "contesto_giornata_precedente_ieri": get_yesterday_context(client, all_runs),
+        "contesto_giornata_precedente_ieri": get_yesterday_context(client, ultime_3_corse),
         "ultimi_7_giorni_passi_e_stress": passi_7gg,
         "storico_peso_e_misure_corporee": carica_misure()[:15]
     }
@@ -545,6 +548,7 @@ def estrai_led_e_testo(risposta_grezza):
     led_dim = "GIALLO"
     led_all = "GIALLO"
     term_stress = "GIALLO"
+    box_post_corsa = ""
     righe_pulite = []
     for riga in risposta_grezza.splitlines():
         riga_up = riga.strip().upper()
@@ -557,9 +561,11 @@ def estrai_led_e_testo(risposta_grezza):
         elif riga_up.startswith("TERMOMETRO_STRESS:"):
             val = riga_up.split(":", 1)[1].strip()
             term_stress = "VERDE" if "VERDE" in val else ("ROSSO" if "ROSSO" in val else "GIALLO")
+        elif riga_up.startswith("CONSIGLIO_POST_CORSA:"):
+            box_post_corsa = riga.split(":", 1)[1].strip()
         else:
             righe_pulite.append(riga)
-    return led_dim, led_all, term_stress, "\n".join(righe_pulite).strip()
+    return led_dim, led_all, term_stress, box_post_corsa, "\n".join(righe_pulite).strip()
 
 def analyze_complete_day(dati_json):
     prompt = (
@@ -568,18 +574,23 @@ def analyze_complete_day(dati_json):
         "Usa un linguaggio semplice, diretto e concreto, senza termini tecnici.\n\n"
         f"Dati completi:\n{dati_json}\n\n"
         "REGOLE OBBLIGATORIE DI ANALISI:\n"
-        "1. FOCUS SULLA GIORNATA DI OGGI IN TEMPO REALE: Il centro dell'analisi e COME STA PROCEDENDO LA GIORNATA DI OGGI ('dati_giornata_analizzata' + eventuale 'corsa_effettuata' oggi) in rapporto all'ora attuale ('ora_attuale_italia' e 'stato_giornata_analizzata'). Valuta subito il sonno della notte appena passata (durata, stress durante il sonno, ricarica Body Battery, HRV), i passi e le calorie attive ('calorie_attive') bruciate finora oggi rispetto all'ora, lo stress diurno odierno e l'eventuale corsa fatta oggi. Non giudicare mai la giornata come conclusa se e ancora mattina o pomeriggio.\n"
-        "2. RUOLO DI IERI (OBIETTIVO CALORIE, SEDENTARIETA, RECUPERO E PESO): Usa 'contesto_giornata_precedente_ieri' (passi, 'calorie_attive' ed eventuale corsa di ieri) e 'ultimi_7_giorni_passi_e_stress' per: (a) dire esplicitamente se ieri hai raggiunto l'obiettivo calorico di movimento (almeno 450 kcal attive nei giorni senza corsa, oppure 750 kcal attive nei giorni con corsa) oppure se ieri e stata una giornata troppo sedentaria da compensare oggi, (b) verificare eventuali tempi di recupero residui dalla corsa di ieri, e (c) spiegare se il peso di stamattina risente di ritenzione idrica da sforzo o stress di ieri.\n"
-        "3. STRESS E RECUPERO GARMIN: Controlla 'stress_medio_durante_sonno', 'stress_medio_giorno' e 'tempo_recupero_ore_garmin'. Se lo stress nel sonno o di giorno e alto, oppure l'orologio segnala ore di recupero elevate, segnalalo chiaramente.\n\n"
-        "PRIME TRE RIGHE OBBLIGATORIE (scegli solo VERDE, GIALLO o ROSSO):\n"
-        "LED_DIMAGRIMENTO: [VERDE se oggi sonno, passi/calorie finora e trend peso favoriscono il dimagrimento, GIALLO se nella media o giornata appena iniziata, ROSSO se stress/cortisolo alto frena il dimagrimento]\n"
-        "LED_ALLENAMENTO: [VERDE se recupero/corsa di oggi ottimali, GIALLO se recupero in corso o carico medio, ROSSO se recupero allungato o affaticamento]\n"
-        "TERMOMETRO_STRESS: [VALUTA STRESS NOTTURNO, STRESS ODIERNO, ORE RECUPERO E CORSA: VERDE se stress basso e batteria piena, GIALLO se stress medio, ROSSO se stress alto o recupero allungato]\n\n"
+        "1. FOCUS SULLA GIORNATA DI OGGI IN TEMPO REALE: Il centro dell'analisi e COME STA PROCEDENDO LA GIORNATA DI OGGI ('dati_giornata_analizzata' + eventuale 'corsa_effettuata' oggi) in rapporto all'ora attuale ('ora_attuale_italia'). Valuta sonno, passi, 'calorie_attive' bruciate finora, stress e eventuale corsa di oggi.\n"
+        "2. REGOLA PASTI PER FASCIA ORARIA (MOLTO IMPORTANTE):\n"
+        "   - Guarda 'fascia_pasto_attuale' e 'calorie_attive'.\n"
+        "   - Se e PRIMA DELLE 14:30: devi dare un consiglio concreto su COSA MANGIARE A PRANZO OGGI (con grammi/porzioni indicative) calibrato sulle calorie attive bruciate finora e sul dimagrimento (mai carne bianca).\n"
+        "   - Se e TRA LE 14:30 E LE 20:00: devi dare un consiglio concreto su COSA MANGIARE A CENA STASERA calibrato sulle calorie attive totali della giornata (mai carne bianca).\n"
+        "   - Se 'ha_corso_oggi' e True (hai corso oggi): compila anche la quarta riga iniziale CONSIGLIO_POST_CORSA con un consiglio immediato su cosa mangiare subito dopo la corsa appena fatta per recuperare bene senza bloccare il dimagrimento (mai carne bianca). Se 'ha_corso_oggi' e False, scrivi CONSIGLIO_POST_CORSA: NESSUNO.\n"
+        "3. RUOLO DI IERI (OBIETTIVO CALORIE, SEDENTARIETA, RECUPERO E PESO): Usa 'contesto_giornata_precedente_ieri' per dire se ieri hai centrato l'obiettivo (450 kcal senza corsa / 750 kcal con corsa) o se sei rimasto sedentario, verificare il recupero e spiegare il peso mattutino.\n\n"
+        "PRIME QUATTRO RIGHE OBBLIGATORIE:\n"
+        "LED_DIMAGRIMENTO: [VERDE, GIALLO o ROSSO]\n"
+        "LED_ALLENAMENTO: [VERDE, GIALLO o ROSSO]\n"
+        "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
+        "CONSIGLIO_POST_CORSA: [Se ha_corso_oggi e True, scrivi qui in 2 frasi cosa mangiare subito dopo la corsa appena terminata; altrimenti scrivi NESSUNO]\n\n"
         "Subito dopo, scrivi l'analisi seguendo rigorosamente questi 4 punti:\n"
-        "1. **Come Sta Procedendo Oggi (Sonno, Calorie Bruciate e Corsa):** Indica l'ora attuale ('ora_attuale_italia'). Valuta come e partita e come sta andando la giornata di oggi in base al sonno di stanotte, ai passi e alle calorie attive ('calorie_attive') bruciate finora, allo stress odierno e all'eventuale corsa di oggi.\n"
-        "2. **Bilancio di Ieri, Peso Mattutino e Recupero:** Indica chiaramente se ieri hai centrato l'obiettivo delle calorie attive (450 kcal senza corsa / 750 kcal con corsa) o se sei rimasto sedentario, collega il dato al peso registrato stamattina (eventuale ritenzione idrica) e valuta eventuale fatica residua.\n"
-        "3. **Cosa Fare da Adesso a Stasera (Passi, Calorie e Alimentazione):** Obiettivi pratici per le ore che mancano alla mezzanotte (tenendo conto anche di eventuale sedentarieta di ieri): quanti passi e quante calorie attive aggiungere, come tenere basso lo stress/cortisolo e come impostare i pasti (senza carne bianca).\n"
-        "4. **Prossima Corsa (Data e Ritmo):** Quando correre (oggi se non hai ancora corso e hai recuperato, oppure la data esatta rispettando le ore di recupero Garmin), passo consigliato (min/km) e battiti (bpm)."
+        "1. **Come Sta Procedendo Oggi (Sonno, Calorie Bruciate e Corsa):** Indica l'ora attuale ('ora_attuale_italia'), sonno di stanotte, passi e 'calorie_attive' bruciate finora, stress e eventuale corsa di oggi.\n"
+        "2. **Bilancio di Ieri, Peso Mattutino e Recupero:** Indica se ieri hai raggiunto l'obiettivo calorie o se sei stato sedentario, collega il peso di stamattina (eventuale ritenzione idrica) e valuta il recupero.\n"
+        "3. **Cosa Mangiare (Pranzo o Cena in base all'ora) e Obiettivo Passi:** In base a 'fascia_pasto_attuale' (Pranzo se prima delle 14:30, Cena se prima delle 20:00) e alle calorie bruciate, proponi un menu preciso senza carne bianca + quanti passi/calorie aggiungere entro sera.\n"
+        "4. **Prossima Corsa (Quando e Ritmo):** Consiglia quando fare la prossima corsa basandoti solo sul recupero fisico, stress e ore di recupero Garmin, indicando passo (min/km) e battiti (bpm)."
     )
     return call_gemini_with_fallback(prompt)
 
@@ -587,7 +598,7 @@ def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Sei un esperto dietologo sportivo e coach di corsa.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
-        "Rispondi in modo semplice e diretto, senza termini tecnici, concentrandoti su come sta procedendo la giornata odierna all'ora attuale e tenendo conto del recupero di ieri.\n"
+        "Rispondi in modo semplice e diretto, senza termini tecnici, tenendo conto dell'ora attuale, delle calorie attive e del divieto di carne bianca.\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
         f"Domanda dell'atleta: {domanda}"
@@ -599,8 +610,8 @@ def esegui_scarico_e_analisi_oggi():
     oggi_it = get_now_italia().date().isoformat()
     salute_oggi = get_daily_wellness(garmin, oggi_it)
     passi_7gg = get_last_7_days_steps(garmin)
-    runs_esistenti = st.session_state.get('runs', None)
-    dati_oggi_json, corsa_oggi_trovata = build_today_only_json(garmin, salute_oggi, passi_7gg, runs_esistenti)
+    ultime_3_corse = get_recent_runs(garmin, limit=3)
+    dati_oggi_json, corsa_oggi_trovata = build_today_smart_json(garmin, salute_oggi, passi_7gg, ultime_3_corse)
 
     st.session_state['salute_oggi'] = salute_oggi
     st.session_state['passi_7gg'] = passi_7gg
@@ -622,7 +633,7 @@ def avvia_app():
         storico_misure = carica_misure()
         ultima_misura = storico_misure[0] if storico_misure and isinstance(storico_misure[0], dict) else {}
 
-        with st.expander("Peso Mattutino e Misure Corporee (Sync con Garmin)", expanded=False):
+        with st.expander("Peso Mattutino, Misure Corporee e Grafico Andamento", expanded=False):
             in_peso = st.number_input(
                 "Peso di stamattina (kg)",
                 min_value=40.0,
@@ -659,10 +670,23 @@ def avvia_app():
                         st.warning(msg_g)
 
             if storico_misure:
+                if len(storico_misure) >= 2:
+                    st.markdown("**Andamento Peso (kg) e Addome (cm):**")
+                    dati_grafico = {}
+                    for m in sorted(storico_misure, key=lambda x: x.get("data", "")):
+                        d_g = m.get("data", "")
+                        if d_g:
+                            dati_grafico[d_g] = {
+                                "Peso (kg)": m.get("peso_kg"),
+                                "Addome (cm)": m.get("addome_cm")
+                            }
+                    if dati_grafico:
+                        st.line_chart(dati_grafico)
+
                 st.markdown("**Storico peso e misure (ultimi 10):**")
                 st.dataframe(storico_misure[:10], use_container_width=True)
                 st.download_button(
-                    label="Scarica backup (misure.json)",
+                    label="Scarica backup misure sul telefono (misure.json)",
                     data=json.dumps(storico_misure, indent=2, ensure_ascii=False),
                     file_name="misure.json",
                     mime="application/json"
@@ -693,8 +717,8 @@ def avvia_app():
                         st.error(f"Errore di connessione: {e}")
 
         with col_btn2:
-            if st.button("Scarica Corse (Manuale)", type="secondary"):
-                with st.spinner("Scarico lo storico delle corse da Garmin..."):
+            if st.button("Scarica Storico Corse (Manuale)", type="secondary"):
+                with st.spinner("Scarico lo storico completo delle corse da Garmin..."):
                     try:
                         garmin = get_garmin_client()
                         runs_scaricate = get_recent_runs(garmin, limit=60)
@@ -708,11 +732,13 @@ def avvia_app():
             now_it = get_now_italia()
             oggi_str_display = now_it.date().isoformat()
             ora_attuale_str = now_it.strftime("%H:%M")
+            ha_corso = st.session_state.get('corsa_oggi_trovata', False)
             st.info(
                 f"Oggi {oggi_str_display} - Ore {ora_attuale_str} -> "
                 f"Passi: {s_oggi.get('passi_totali', 'N/D')} | "
                 f"Calorie attive: {s_oggi.get('calorie_attive', 'N/D')} kcal | "
-                f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')}h"
+                f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')}h | "
+                f"Corsa oggi: {'Si (rilevata)' if ha_corso else 'No'}"
             )
 
         if st.session_state.get('runs'):
@@ -749,7 +775,7 @@ def avvia_app():
 
         if st.session_state.get('ultima_analisi'):
             st.markdown("---")
-            led_dim, led_all, term_stress, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
+            led_dim, led_all, term_stress, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
             st.markdown("### Cruscotto e Analisi")
 
             testi_dim = {"VERDE": "Assetto buono per dimagrire", "GIALLO": "Giornata in corso / nella media", "ROSSO": "Stress alto frena il dimagrimento"}
@@ -768,6 +794,12 @@ def avvia_app():
                 render_batteria_stress(term_stress, testi_stress[term_stress])
             with c4:
                 render_indicatore_calorie(st.session_state.get('dati_json_correnti', ''))
+
+            if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
+                st.markdown(
+                    f'<div class="box-post-corsa"><b>Cosa Mangiare Subito Dopo la Corsa di Oggi:</b><br>{box_post_corsa}</div>',
+                    unsafe_allow_html=True
+                )
 
             st.markdown("")
             st.write(testo)
