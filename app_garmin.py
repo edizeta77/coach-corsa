@@ -1,6 +1,7 @@
 import os
 import json
 import math
+import traceback
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 import streamlit as st
@@ -25,9 +26,13 @@ def verifica_accesso():
 if not verifica_accesso():
     st.stop()
 
-GARMIN_EMAIL = st.secrets["GARMIN_EMAIL"]
-GARMIN_PASSWORD = st.secrets["GARMIN_PASSWORD"]
-GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
+try:
+    GARMIN_EMAIL = st.secrets["GARMIN_EMAIL"]
+    GARMIN_PASSWORD = st.secrets["GARMIN_PASSWORD"]
+    GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
+except Exception as e:
+    st.error(f"Manca una chiave nei Secrets di Streamlit Cloud: {e}")
+    st.stop()
 
 SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
@@ -42,6 +47,14 @@ PROFILO_UTENTE = """
 """
 
 st.title("Dietologo e Coach Corsa - Garmin + Gemini")
+
+def to_float_sicuro(valore, default):
+    try:
+        if valore is None or valore == "" or valore == "N/D":
+            return float(default)
+        return float(valore)
+    except Exception:
+        return float(default)
 
 def get_now_italia():
     return datetime.now(TZ_ITALIA)
@@ -96,21 +109,22 @@ def invia_peso_a_garmin(peso_kg, massa_grassa_perc=None):
         return False, f"Salvato nell'app, ma errore invio a Garmin: {e}"
 
 def carica_misure():
-    if "storico_misure_mem" in st.session_state:
+    if "storico_misure_mem" in st.session_state and isinstance(st.session_state["storico_misure_mem"], list):
         return st.session_state["storico_misure_mem"]
     if os.path.exists(MISURE_FILE):
         try:
             with open(MISURE_FILE, "r", encoding="utf-8") as f:
                 dati = json.load(f)
-                st.session_state["storico_misure_mem"] = dati
-                return dati
+                if isinstance(dati, list):
+                    st.session_state["storico_misure_mem"] = dati
+                    return dati
         except Exception:
             return []
     return []
 
 def calcola_massa_grassa(addome_cm, collo_cm, altezza_cm=166):
     try:
-        diff = addome_cm - collo_cm
+        diff = float(addome_cm) - float(collo_cm)
         if diff <= 0:
             return "N/D"
         bf = 495 / (1.0324 - 0.19077 * math.log10(diff) + 0.15456 * math.log10(altezza_cm)) - 450
@@ -121,32 +135,32 @@ def calcola_massa_grassa(addome_cm, collo_cm, altezza_cm=166):
 def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggiorna_cm=False):
     storico = carica_misure()
     oggi_it = get_now_italia().date().isoformat()
-    precedente = storico[0] if storico else {}
+    precedente = storico[0] if storico and isinstance(storico[0], dict) else {}
 
     if aggiorna_cm and addome is not None and vita is not None and collo is not None:
-        addome_val = round(addome, 1)
-        vita_val = round(vita, 1)
-        collo_val = round(collo, 1)
+        addome_val = round(float(addome), 1)
+        vita_val = round(float(vita), 1)
+        collo_val = round(float(collo), 1)
         data_cm = oggi_it
     else:
-        addome_val = precedente.get("addome_cm", 90.0)
-        vita_val = precedente.get("vita_cm", 86.0)
-        collo_val = precedente.get("collo_cm", 39.0)
+        addome_val = to_float_sicuro(precedente.get("addome_cm"), 90.0)
+        vita_val = to_float_sicuro(precedente.get("vita_cm"), 86.0)
+        collo_val = to_float_sicuro(precedente.get("collo_cm"), 39.0)
         data_cm = precedente.get("data_rilevazione_cm", precedente.get("data", oggi_it))
 
     massa_grassa = calcola_massa_grassa(addome_val, collo_val, 166)
     nuovo_record = {
         "data": oggi_it,
-        "peso_kg": round(peso, 1),
+        "peso_kg": round(float(peso), 1),
         "addome_cm": addome_val,
         "vita_cm": vita_val,
         "collo_cm": collo_val,
         "massa_grassa_stima_perc": massa_grassa,
         "data_rilevazione_cm": data_cm
     }
-    storico = [m for m in storico if m.get("data") != oggi_it]
+    storico = [m for m in storico if isinstance(m, dict) and m.get("data") != oggi_it]
     storico.append(nuovo_record)
-    storico.sort(key=lambda x: x["data"], reverse=True)
+    storico.sort(key=lambda x: x.get("data", ""), reverse=True)
     st.session_state["storico_misure_mem"] = storico
     try:
         with open(MISURE_FILE, "w", encoding="utf-8") as f:
@@ -155,5 +169,303 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggio
         pass
 
     bf_da_inviare = massa_grassa if aggiorna_cm else None
-    ok_garmin, msg_garmin = invia_peso_a_garmin(round(peso, 1), bf_da_inviare)
+    ok_garmin, msg_garmin = invia_peso_a_garmin(round(float(peso), 1), bf_da_inviare)
     return storico, ok_garmin, msg_garmin
+
+def get_recent_runs(client, limit=60):
+    activities = client.get_activities(0, limit)
+    out = []
+    for act in activities:
+        if act.get('activityType', {}).get('typeKey') == 'running':
+            out.append(act)
+    return out
+
+def get_daily_wellness(client, data_str):
+    dati = {"data": data_str}
+    try:
+        summary = client.get_user_summary(data_str)
+        dati["passi_totali"] = summary.get("totalSteps", 0)
+        dati["obiettivo_passi"] = summary.get("dailyStepGoal", 0)
+        dati["calorie_attive"] = summary.get("activeKilocalories", 0)
+        dati["fc_riposo_bpm"] = summary.get("restingHeartRate", "N/D")
+        dati["stress_medio_giorno"] = summary.get("averageStressLevel", "N/D")
+        dati["stress_max_giorno"] = summary.get("maxStressLevel", "N/D")
+        dati["body_battery_attuale"] = summary.get("bodyBatteryMostRecentValue", "N/D")
+        dati["body_battery_max"] = summary.get("bodyBatteryHighestValue", "N/D")
+        dati["body_battery_min"] = summary.get("bodyBatteryLowestValue", "N/D")
+    except Exception:
+        dati["passi_totali"] = "N/D"
+
+    try:
+        sleep = client.get_sleep_data(data_str)
+        dto = sleep.get("dailySleepDTO", {})
+        sec_sonno = dto.get("sleepTimeSeconds", 0)
+        if sec_sonno and sec_sonno > 0:
+            dati["ore_sonno_totali"] = round(sec_sonno / 3600, 1)
+            dati["sonno_profondo_min"] = round((dto.get("deepSleepSeconds", 0) or 0) / 60)
+            dati["sonno_leggero_min"] = round((dto.get("lightSleepSeconds", 0) or 0) / 60)
+            dati["sonno_rem_min"] = round((dto.get("remSleepSeconds", 0) or 0) / 60)
+            dati["minuti_sveglio_notte"] = round((dto.get("awakeSleepSeconds", 0) or 0) / 60)
+            dati["stress_medio_durante_sonno"] = dto.get("avgSleepStress", "N/D")
+            scores = dto.get("sleepScores", {})
+            overall = scores.get("overall", {})
+            dati["punteggio_sonno"] = overall.get("value", "N/D")
+        if "bodyBatteryChange" in sleep:
+            dati["ricarica_body_battery_notte"] = sleep.get("bodyBatteryChange", "N/D")
+    except Exception:
+        pass
+
+    try:
+        hrv = client.get_hrv_data(data_str)
+        if hrv and "hrvSummary" in hrv:
+            hs = hrv["hrvSummary"]
+            dati["hrv_media_notte"] = hs.get("lastNightAvg", "N/D")
+            dati["hrv_stato"] = hs.get("status", "N/D")
+    except Exception:
+        pass
+
+    try:
+        tr = client.get_training_readiness(data_str)
+        if tr and isinstance(tr, list) and len(tr) > 0:
+            dati["prontezza_allenamento_score"] = tr[0].get("score", "N/D")
+            dati["prontezza_livello"] = tr[0].get("level", "N/D")
+            dati["tempo_recupero_ore_garmin"] = tr[0].get("recoveryTime", "N/D")
+    except Exception:
+        pass
+
+    return dati
+
+def get_last_7_days_steps(client):
+    oggi = get_now_italia().date()
+    storico = []
+    for i in range(7):
+        giorno = (oggi - timedelta(days=i)).isoformat()
+        try:
+            s = client.get_user_summary(giorno)
+            storico.append({
+                "data": giorno,
+                "passi": s.get("totalSteps", 0),
+                "fc_riposo": s.get("restingHeartRate", "N/D"),
+                "stress": s.get("averageStressLevel", "N/D")
+            })
+        except Exception:
+            pass
+    return storico
+
+def format_passo(vel_ms):
+    if vel_ms and vel_ms > 0:
+        min_tot = (1000 / vel_ms) / 60
+        minuti = int(min_tot)
+        secondi = int((min_tot - minuti) * 60)
+        return f"{minuti}:{secondi:02d} min/km"
+    return "N/D"
+
+def build_monthly_summary(all_runs):
+    mesi = {}
+    for r in all_runs:
+        mese = r.get('startTimeLocal', '')[:7]
+        if not mese:
+            continue
+        if mese not in mesi:
+            mesi[mese] = {
+                "mese": mese,
+                "numero_corse": 0,
+                "km_totali": 0.0,
+                "minuti_totali": 0.0,
+                "calorie_totali": 0,
+                "somma_fc": 0,
+                "conteggio_fc": 0,
+                "somma_vel": 0.0,
+                "conteggio_vel": 0
+            }
+        m = mesi[mese]
+        m["numero_corse"] += 1
+        m["km_totali"] += r.get('distance', 0) / 1000.0
+        m["minuti_totali"] += r.get('duration', 0) / 60.0
+        m["calorie_totali"] += r.get('calories', 0) or 0
+
+        fc = r.get('averageHR')
+        if fc and fc > 0:
+            m["somma_fc"] += fc
+            m["conteggio_fc"] += 1
+
+        vel = r.get('averageSpeed')
+        if vel and vel > 0:
+            m["somma_vel"] += vel
+            m["conteggio_vel"] += 1
+
+    riepilogo_mensile = []
+    for mese in sorted(mesi.keys(), reverse=True):
+        m = mesi[mese]
+        fc_media = round(m["somma_fc"] / m["conteggio_fc"]) if m["conteggio_fc"] > 0 else "N/D"
+        vel_media = m["somma_vel"] / m["conteggio_vel"] if m["conteggio_vel"] > 0 else 0
+        riepilogo_mensile.append({
+            "Mese": mese,
+            "Uscite": m["numero_corse"],
+            "Km Totali": round(m["km_totali"], 1),
+            "Minuti Totali": round(m["minuti_totali"]),
+            "Passo Medio": format_passo(vel_media).replace(" min", ""),
+            "FC Media (bpm)": fc_media,
+            "Calorie Corse": m["calorie_totali"]
+        })
+    return riepilogo_mensile
+
+def estrai_riepilogo_corsa_singola(run_summary):
+    return {
+        "nome": run_summary.get('activityName', 'Corsa'),
+        "data": run_summary.get('startTimeLocal', '')[:10],
+        "distanza_km": round(run_summary.get('distance', 0) / 1000, 2),
+        "durata_minuti": round(run_summary.get('duration', 0) / 60, 1),
+        "passo_medio": format_passo(run_summary.get('averageSpeed', 0)),
+        "fc_media_bpm": run_summary.get('averageHR', 'N/D'),
+        "fc_max_bpm": run_summary.get('maxHR', 'N/D'),
+        "calorie_corsa": run_summary.get('calories', 'N/D'),
+        "cadenza_media": round(run_summary.get('averageRunningCadenceInStepsPerMinute', 0)),
+        "impatto_aerobico": run_summary.get('aerobicTrainingEffect', 'N/D'),
+        "impatto_anaerobico": run_summary.get('anaerobicTrainingEffect', 'N/D'),
+        "dislivello_m": round(run_summary.get('elevationGain', 0))
+    }
+
+def get_yesterday_context(client, all_runs):
+    ieri_str = (get_now_italia().date() - timedelta(days=1)).isoformat()
+    corsa_ieri = "Nessuna corsa ieri"
+    for r in all_runs:
+        if r.get('startTimeLocal', '').startswith(ieri_str):
+            corsa_ieri = estrai_riepilogo_corsa_singola(r)
+            break
+    return {
+        "data_ieri": ieri_str,
+        "salute_passi_stress_ieri": get_daily_wellness(client, ieri_str),
+        "corsa_effettuata_ieri": corsa_ieri
+    }
+
+def get_clean_run_data(client, run_summary, all_runs):
+    now_it = get_now_italia()
+    ora_str, fascia_str = get_fascia_oraria_info(now_it)
+    act_id = run_summary.get('activityId')
+    data_corsa = run_summary.get('startTimeLocal', '')[:10]
+    is_oggi = (data_corsa == now_it.date().isoformat())
+
+    parziali_puliti = []
+    zone_pulite = []
+    if act_id:
+        try:
+            splits_raw = client.get_activity_splits(act_id)
+            for idx, lap in enumerate(splits_raw.get('lapDTOs', []), 1):
+                parziali_puliti.append({
+                    "km": idx,
+                    "distanza_m": round(lap.get('distance', 0)),
+                    "passo": format_passo(lap.get('averageSpeed', 0)),
+                    "fc_media": lap.get('averageHR', 'N/D'),
+                    "cadenza": round(lap.get('averageRunCadence', 0))
+                })
+        except Exception:
+            pass
+
+        try:
+            zone_raw = client.get_activity_hr_in_timezones(act_id)
+            for z in zone_raw:
+                zone_pulite.append({
+                    "zona": z.get('zoneNumber'),
+                    "minuti": round(z.get('secsInZone', 0) / 60, 1)
+                })
+        except Exception:
+            pass
+
+    pacchetto = {
+        "data_odierna": now_it.date().isoformat(),
+        "ora_attuale_italia": ora_str,
+        "contesto_temporale_analisi": fascia_str if is_oggi else "GIORNATA PASSATA (gia conclusa)",
+        "corsa_effettuata": estrai_riepilogo_corsa_singola(run_summary),
+        "parziali_km": parziali_puliti,
+        "zone_cardiache_minuti": zone_pulite,
+        "salute_sonno_hrv_giorno": get_daily_wellness(client, data_corsa),
+        "dati_completi_giornata_di_ieri": get_yesterday_context(client, all_runs),
+        "ultimi_7_giorni_passi_e_stress": get_last_7_days_steps(client),
+        "confronto_mensile_corse": build_monthly_summary(all_runs),
+        "storico_peso_e_misure_corporee": carica_misure()[:15]
+    }
+    return json.dumps(pacchetto, ensure_ascii=False)
+
+def build_today_complete_json(client, salute_oggi, passi_7gg, all_runs):
+    now_it = get_now_italia()
+    oggi_str = now_it.date().isoformat()
+    ora_str, fascia_str = get_fascia_oraria_info(now_it)
+
+    corsa_di_oggi = None
+    for r in all_runs:
+        if r.get('startTimeLocal', '').startswith(oggi_str):
+            corsa_di_oggi = r
+            break
+
+    if corsa_di_oggi is not None:
+        return get_clean_run_data(client, corsa_di_oggi, all_runs), True
+
+    pacchetto = {
+        "data_odierna": oggi_str,
+        "ora_attuale_italia": ora_str,
+        "contesto_temporale_analisi": fascia_str,
+        "corsa_effettuata": "Nessuna corsa registrata finora oggi",
+        "salute_sonno_hrv_giorno": salute_oggi,
+        "dati_completi_giornata_di_ieri": get_yesterday_context(client, all_runs),
+        "ultimi_7_giorni_passi_e_stress": passi_7gg,
+        "confronto_mensile_corse": build_monthly_summary(all_runs),
+        "storico_peso_e_misure_corporee": carica_misure()[:15]
+    }
+    return json.dumps(pacchetto, ensure_ascii=False), False
+
+def call_gemini_with_fallback(prompt):
+    client_ai = genai.Client(api_key=GEMINI_API_KEY, http_options={'timeout': 20000})
+    modelli = ["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+    ultimo_errore = ""
+    for nome_modello in modelli:
+        try:
+            response = client_ai.models.generate_content(model=nome_modello, contents=prompt)
+            return response.text
+        except Exception as e:
+            ultimo_errore = str(e)
+            continue
+    return f"Server Google occupati. Riprova tra poco. ({ultimo_errore})"
+
+def render_led(titolo, colore, descrizione):
+    mappa = {
+        "VERDE": ("#22c55e", "#166534"),
+        "GIALLO": ("#eab308", "#854d0e"),
+        "ROSSO": ("#ef4444", "#991b1b")
+    }
+    luce, bordo = mappa.get(colore.upper(), ("#9ca3af", "#4b5563"))
+    box = (
+        f'<div style="border:2px solid {bordo};border-radius:10px;'
+        f'padding:12px;display:flex;align-items:center;gap:12px;height:100%;">'
+        f'<div style="width:24px;height:24px;min-width:24px;'
+        f'border-radius:50%;background:{luce};box-shadow:0 0 10px {luce};">'
+        f'</div><div><b>{titolo}</b><br>'
+        f'<span style="font-size:13px;">{descrizione}</span></div></div>'
+    )
+    st.markdown(box, unsafe_allow_html=True)
+
+def render_termometro_stress(colore, descrizione):
+    mappa = {
+        "VERDE": ("#22c55e", "#166534", "30%"),
+        "GIALLO": ("#eab308", "#854d0e", "62%"),
+        "ROSSO": ("#ef4444", "#991b1b", "95%")
+    }
+    luce, bordo, livello = mappa.get(colore.upper(), ("#9ca3af", "#4b5563", "50%"))
+    box = (
+        f'<div style="border:2px solid {bordo};border-radius:10px;'
+        f'padding:12px;height:100%;">'
+        f'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">'
+        f'<div style="width:14px;height:14px;min-width:14px;'
+        f'border-radius:50%;background:{luce};box-shadow:0 0 8px {luce};">'
+        f'</div><b>Termometro Stress</b></div>'
+        f'<div style="width:100%;height:12px;background:#e5e7eb;'
+        f'border-radius:999px;overflow:hidden;border:1px solid {bordo};margin-bottom:6px;">'
+        f'<div style="width:{livello};height:100%;background:{luce};border-radius:999px;"></div></div>'
+        f'<span style="font-size:13px;">{descrizione}</span></div>'
+    )
+    st.markdown(box, unsafe_allow_html=True)
+
+def estrai_led_e_testo(risposta_grezza):
+    led_dim = "GIALLO"
+    led_all = "GIALLO"
+    term_stress = "GIALLO
