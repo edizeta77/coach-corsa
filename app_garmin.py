@@ -1,7 +1,8 @@
 import os
 import json
 import math
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 import streamlit as st
 from garminconnect import Garmin
 from google import genai
@@ -30,6 +31,7 @@ GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 
 SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
+TZ_ITALIA = ZoneInfo("Europe/Rome")
 
 PROFILO_UTENTE = """
 - Sesso ed eta: Uomo, 49 anni
@@ -40,6 +42,21 @@ PROFILO_UTENTE = """
 """
 
 st.title("Dietologo e Coach Corsa - Garmin + Gemini")
+
+def get_now_italia():
+    return datetime.now(TZ_ITALIA)
+
+def get_fascia_oraria_info(ora_dt):
+    ora = ora_dt.hour
+    ora_str = ora_dt.strftime("%H:%M")
+    if ora < 12:
+        return ora_str, "MATTINA (giornata appena iniziata, mancano ancora molte ore a sera)"
+    elif ora < 15:
+        return ora_str, "PRANZO / PRIMO POMERIGGIO (giornata a meta, ancora in corso)"
+    elif ora < 19:
+        return ora_str, "POMERIGGIO (giornata ancora in corso, manca la serata)"
+    else:
+        return ora_str, "SERA / FINE GIORNATA (bilancio quasi definitivo della giornata)"
 
 def carica_misure():
     if "storico_misure_mem" in st.session_state:
@@ -64,18 +81,33 @@ def calcola_massa_grassa(addome_cm, collo_cm, altezza_cm=166):
     except Exception:
         return "N/D"
 
-def salva_misura(peso, addome, vita, collo):
+def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggiorna_cm=False):
     storico = carica_misure()
-    massa_grassa = calcola_massa_grassa(addome, collo, 166)
+    oggi_it = get_now_italia().date().isoformat()
+    precedente = storico[0] if storico else {}
+
+    if aggiorna_cm and addome is not None and vita is not None and collo is not None:
+        addome_val = round(addome, 1)
+        vita_val = round(vita, 1)
+        collo_val = round(collo, 1)
+        data_cm = oggi_it
+    else:
+        addome_val = precedente.get("addome_cm", 90.0)
+        vita_val = precedente.get("vita_cm", 86.0)
+        collo_val = precedente.get("collo_cm", 39.0)
+        data_cm = precedente.get("data_rilevazione_cm", precedente.get("data", oggi_it))
+
+    massa_grassa = calcola_massa_grassa(addome_val, collo_val, 166)
     nuovo_record = {
-        "data": date.today().isoformat(),
+        "data": oggi_it,
         "peso_kg": round(peso, 1),
-        "addome_cm": round(addome, 1),
-        "vita_cm": round(vita, 1),
-        "collo_cm": round(collo, 1),
-        "massa_grassa_stima_perc": massa_grassa
+        "addome_cm": addome_val,
+        "vita_cm": vita_val,
+        "collo_cm": collo_val,
+        "massa_grassa_stima_perc": massa_grassa,
+        "data_rilevazione_cm": data_cm
     }
-    storico = [m for m in storico if m.get("data") != nuovo_record["data"]]
+    storico = [m for m in storico if m.get("data") != oggi_it]
     storico.append(nuovo_record)
     storico.sort(key=lambda x: x["data"], reverse=True)
     st.session_state["storico_misure_mem"] = storico
@@ -89,36 +121,49 @@ def salva_misura(peso, addome, vita, collo):
 storico_misure = carica_misure()
 ultima_misura = storico_misure[0] if storico_misure else {}
 
-with st.expander("Misure Corporee (Peso, Addome, Vita, Collo)", expanded=False):
-    c_m1, c_m2 = st.columns(2)
+with st.expander("Peso Mattutino e Misure Corporee", expanded=True):
+    in_peso = st.number_input(
+        "Peso di stamattina (kg)",
+        min_value=40.0,
+        max_value=150.0,
+        value=float(ultima_misura.get("peso_kg", 77.0)),
+        step=0.1
+    )
+    if st.button("Salva solo Peso di oggi"):
+        storico_misure = salva_registrazione_corporea(in_peso, aggiorna_cm=False)
+        st.success(f"Peso di oggi ({round(in_peso, 1)} kg) salvato!")
+
+    st.markdown("---")
+    st.caption("Compila i centimetri solo nei giorni in cui prendi le misure:")
+    c_m1, c_m2, c_m3 = st.columns(3)
     with c_m1:
-        in_peso = st.number_input("Peso (kg)", min_value=40.0, max_value=150.0, value=float(ultima_misura.get("peso_kg", 77.0)), step=0.1)
-        in_addome = st.number_input("Addome / Ombelico (cm)", min_value=50.0, max_value=160.0, value=float(ultima_misura.get("addome_cm", 90.0)), step=0.5)
+        in_addome = st.number_input("Addome (cm)", min_value=50.0, max_value=160.0, value=float(ultima_misura.get("addome_cm", 90.0)), step=0.5)
     with c_m2:
-        in_vita = st.number_input("Vita stretta (cm)", min_value=50.0, max_value=160.0, value=float(ultima_misura.get("vita_cm", 86.0)), step=0.5)
+        in_vita = st.number_input("Vita (cm)", min_value=50.0, max_value=160.0, value=float(ultima_misura.get("vita_cm", 86.0)), step=0.5)
+    with c_m3:
         in_collo = st.number_input("Collo (cm)", min_value=25.0, max_value=60.0, value=float(ultima_misura.get("collo_cm", 39.0)), step=0.5)
 
-    if st.button("Salva misure di oggi"):
-        storico_misure = salva_misura(in_peso, in_addome, in_vita, in_collo)
-        st.success("Misure salvate!")
+    if st.button("Salva Peso + Nuove Misure (cm)"):
+        storico_misure = salva_registrazione_corporea(in_peso, in_addome, in_vita, in_collo, aggiorna_cm=True)
+        st.success("Peso e nuove misure salvati!")
 
     if storico_misure:
-        st.markdown("**Storico misurazioni:**")
+        st.markdown("**Storico peso e misure (ultimi 10):**")
         st.table(storico_misure[:10])
         st.download_button(
-            label="Scarica backup misure (misure.json)",
+            label="Scarica backup (misure.json)",
             data=json.dumps(storico_misure, indent=2, ensure_ascii=False),
             file_name="misure.json",
             mime="application/json"
         )
 
-    file_caricato = st.file_uploader("Ripristina backup misure (misure.json)", type=["json"])
+    file_caricato = st.file_uploader("Ripristina backup (misure.json)", type=["json"])
     if file_caricato is not None:
         try:
             dati_ripristinati = json.load(file_caricato)
             st.session_state["storico_misure_mem"] = dati_ripristinati
             storico_misure = dati_ripristinati
-            st.success("Backup misure ripristinato con successo!")
+            st.success("Backup ripristinato con successo!")
         except Exception:
             st.error("File non valido.")
 
@@ -154,7 +199,9 @@ def get_daily_wellness(client, data_str):
         dati["obiettivo_passi"] = summary.get("dailyStepGoal", 0)
         dati["calorie_attive"] = summary.get("activeKilocalories", 0)
         dati["fc_riposo_bpm"] = summary.get("restingHeartRate", "N/D")
-        dati["stress_medio"] = summary.get("averageStressLevel", "N/D")
+        dati["stress_medio_giorno"] = summary.get("averageStressLevel", "N/D")
+        dati["stress_max_giorno"] = summary.get("maxStressLevel", "N/D")
+        dati["body_battery_attuale"] = summary.get("bodyBatteryMostRecentValue", "N/D")
         dati["body_battery_max"] = summary.get("bodyBatteryHighestValue", "N/D")
         dati["body_battery_min"] = summary.get("bodyBatteryLowestValue", "N/D")
     except Exception:
@@ -167,10 +214,15 @@ def get_daily_wellness(client, data_str):
         if sec_sonno and sec_sonno > 0:
             dati["ore_sonno_totali"] = round(sec_sonno / 3600, 1)
             dati["sonno_profondo_min"] = round((dto.get("deepSleepSeconds", 0) or 0) / 60)
+            dati["sonno_leggero_min"] = round((dto.get("lightSleepSeconds", 0) or 0) / 60)
             dati["sonno_rem_min"] = round((dto.get("remSleepSeconds", 0) or 0) / 60)
+            dati["minuti_sveglio_notte"] = round((dto.get("awakeSleepSeconds", 0) or 0) / 60)
+            dati["stress_medio_durante_sonno"] = dto.get("avgSleepStress", "N/D")
             scores = dto.get("sleepScores", {})
             overall = scores.get("overall", {})
             dati["punteggio_sonno"] = overall.get("value", "N/D")
+        if "bodyBatteryChange" in sleep:
+            dati["ricarica_body_battery_notte"] = sleep.get("bodyBatteryChange", "N/D")
     except Exception:
         pass
 
@@ -188,12 +240,14 @@ def get_daily_wellness(client, data_str):
         if tr and isinstance(tr, list) and len(tr) > 0:
             dati["prontezza_allenamento_score"] = tr[0].get("score", "N/D")
             dati["prontezza_livello"] = tr[0].get("level", "N/D")
+            dati["tempo_recupero_ore_garmin"] = tr[0].get("recoveryTime", "N/D")
     except Exception:
         pass
 
     return dati
+
 def get_last_7_days_steps(client):
-    oggi = date.today()
+    oggi = get_now_italia().date()
     storico = []
     for i in range(7):
         giorno = (oggi - timedelta(days=i)).isoformat()
@@ -267,13 +321,10 @@ def build_monthly_summary(all_runs):
         })
     return riepilogo_mensile
 
-def get_clean_run_data(client, run_summary, all_runs):
-    act_id = run_summary.get('activityId')
-    data_corsa = run_summary.get('startTimeLocal', '')[:10]
-
-    corsa_pulita = {
+def estrai_riepilogo_corsa_singola(run_summary):
+    return {
         "nome": run_summary.get('activityName', 'Corsa'),
-        "data": data_corsa,
+        "data": run_summary.get('startTimeLocal', '')[:10],
         "distanza_km": round(run_summary.get('distance', 0) / 1000, 2),
         "durata_minuti": round(run_summary.get('duration', 0) / 60, 1),
         "passo_medio": format_passo(run_summary.get('averageSpeed', 0)),
@@ -281,15 +332,30 @@ def get_clean_run_data(client, run_summary, all_runs):
         "fc_max_bpm": run_summary.get('maxHR', 'N/D'),
         "calorie_corsa": run_summary.get('calories', 'N/D'),
         "cadenza_media": round(run_summary.get('averageRunningCadenceInStepsPerMinute', 0)),
-        "potenza_media_watt": run_summary.get('avgPower', 'N/D'),
-        "lunghezza_passo_cm": run_summary.get('avgStrideLength', 'N/D'),
-        "oscillazione_verticale_cm": run_summary.get('avgVerticalOscillation', 'N/D'),
-        "tempo_contatto_suolo_ms": run_summary.get('avgGroundContactTime', 'N/D'),
         "impatto_aerobico": run_summary.get('aerobicTrainingEffect', 'N/D'),
         "impatto_anaerobico": run_summary.get('anaerobicTrainingEffect', 'N/D'),
-        "vo2_max_stimato": run_summary.get('vO2MaxValue', 'N/D'),
         "dislivello_m": round(run_summary.get('elevationGain', 0))
     }
+
+def get_yesterday_context(client, all_runs):
+    ieri_str = (get_now_italia().date() - timedelta(days=1)).isoformat()
+    corsa_ieri = "Nessuna corsa ieri"
+    for r in all_runs:
+        if r.get('startTimeLocal', '').startswith(ieri_str):
+            corsa_ieri = estrai_riepilogo_corsa_singola(r)
+            break
+    return {
+        "data_ieri": ieri_str,
+        "salute_passi_stress_ieri": get_daily_wellness(client, ieri_str),
+        "corsa_effettuata_ieri": corsa_ieri
+    }
+
+def get_clean_run_data(client, run_summary, all_runs):
+    now_it = get_now_italia()
+    ora_str, fascia_str = get_fascia_oraria_info(now_it)
+    act_id = run_summary.get('activityId')
+    data_corsa = run_summary.get('startTimeLocal', '')[:10]
+    is_oggi = (data_corsa == now_it.date().isoformat())
 
     parziali_puliti = []
     zone_pulite = []
@@ -318,19 +384,25 @@ def get_clean_run_data(client, run_summary, all_runs):
             pass
 
     pacchetto = {
-        "data_odierna": date.today().isoformat(),
-        "corsa_effettuata": corsa_pulita,
+        "data_odierna": now_it.date().isoformat(),
+        "ora_attuale_italia": ora_str,
+        "contesto_temporale_analisi": fascia_str if is_oggi else "GIORNATA PASSATA (gia conclusa)",
+        "corsa_effettuata": estrai_riepilogo_corsa_singola(run_summary),
         "parziali_km": parziali_puliti,
         "zone_cardiache_minuti": zone_pulite,
         "salute_sonno_hrv_giorno": get_daily_wellness(client, data_corsa),
+        "dati_completi_giornata_di_ieri": get_yesterday_context(client, all_runs),
         "ultimi_7_giorni_passi_e_stress": get_last_7_days_steps(client),
         "confronto_mensile_corse": build_monthly_summary(all_runs),
-        "storico_misure_corporee": carica_misure()[:10]
+        "storico_peso_e_misure_corporee": carica_misure()[:15]
     }
     return json.dumps(pacchetto, ensure_ascii=False)
 
 def build_today_complete_json(client, salute_oggi, passi_7gg, all_runs):
-    oggi_str = date.today().isoformat()
+    now_it = get_now_italia()
+    oggi_str = now_it.date().isoformat()
+    ora_str, fascia_str = get_fascia_oraria_info(now_it)
+
     corsa_di_oggi = None
     for r in all_runs:
         if r.get('startTimeLocal', '').startswith(oggi_str):
@@ -342,11 +414,14 @@ def build_today_complete_json(client, salute_oggi, passi_7gg, all_runs):
 
     pacchetto = {
         "data_odierna": oggi_str,
-        "corsa_effettuata": "Nessuna corsa registrata oggi",
+        "ora_attuale_italia": ora_str,
+        "contesto_temporale_analisi": fascia_str,
+        "corsa_effettuata": "Nessuna corsa registrata finora oggi",
         "salute_sonno_hrv_giorno": salute_oggi,
+        "dati_completi_giornata_di_ieri": get_yesterday_context(client, all_runs),
         "ultimi_7_giorni_passi_e_stress": passi_7gg,
         "confronto_mensile_corse": build_monthly_summary(all_runs),
-        "storico_misure_corporee": carica_misure()[:10]
+        "storico_peso_e_misure_corporee": carica_misure()[:15]
     }
     return json.dumps(pacchetto, ensure_ascii=False), False
 
@@ -426,16 +501,20 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         f"Profilo atleta:\n{PROFILO_UTENTE}\n"
         "Usa un linguaggio semplice, diretto e concreto, senza termini tecnici.\n\n"
-        f"Dati completi della giornata:\n{dati_json}\n\n"
+        f"Dati completi:\n{dati_json}\n\n"
+        "REGOLE OBBLIGATORIE DI ANALISI:\n"
+        "1. ORARIO ATTUALE: Leggi 'ora_attuale_italia' e 'contesto_temporale_analisi'. Se e MATTINA o POMERIGGIO, non dire mai 'giornata perfetta' o 'giornata andata bene' come se fosse finita! Valuta invece come e iniziata oggi (sonno, stress notturno, ricarica Body Battery, eventuale corsa mattutina) e ricorda che la giornata e ancora davanti.\n"
+        "2. COERENZA PESO MATTUTINO VS GIORNATA DI IERI: L'atleta pesa quasi ogni mattina mentre i centimetri li aggiorna ogni tanto (controlla 'data_rilevazione_cm'). Incrocia sempre il peso di stamattina con 'dati_completi_giornata_di_ieri' (passi di ieri, stress di ieri, eventuale corsa di ieri). Spiega esplicitamente se il peso di stamattina e coerente con la giornata di ieri: ad esempio, se ieri la giornata sembrava positiva o ha corso ma oggi il peso e salito, spiega se e ritenzione idrica da cortisolo/infiammazione post-sforzo o stress; se e sceso, conferma che la giornata di ieri ha funzionato.\n"
+        "3. STRESS E RECUPERO GARMIN: Controlla 'stress_medio_durante_sonno', 'ricarica_body_battery_notte', 'hrv_stato' e 'tempo_recupero_ore_garmin'. Se lo stress nel sonno e stato alto o l'orologio segnala tempo di recupero aumentato, segnalalo con chiarezza.\n\n"
         "PRIME TRE RIGHE OBBLIGATORIE (scegli solo VERDE, GIALLO o ROSSO):\n"
-        "LED_DIMAGRIMENTO: [VERDE se la giornata favorisce la perdita di grasso, GIALLO se nella media, ROSSO se blocca il dimagrimento]\n"
-        "LED_ALLENAMENTO: [VERDE se stimolo o recupero ottimali per i 49 anni, GIALLO se a meta, ROSSO se scarso o tassante]\n"
-        "TERMOMETRO_STRESS: [VALUTA INSIEME STRESS GIORNALIERO GARMIN E SFORZO CORSA SE PRESENTE: VERDE se poco stressante, GIALLO se medio, ROSSO se alto con rischio cortisolo]\n\n"
+        "LED_DIMAGRIMENTO: [VERDE se andamento peso e dati favoriscono il dimagrimento, GIALLO se nella media o oscillazione da ritenzione, ROSSO se stress/cortisolo alto frena il dimagrimento]\n"
+        "LED_ALLENAMENTO: [VERDE se recupero/corsa ottimali, GIALLO se recupero in corso o carico medio, ROSSO se recupero aumentato/affaticamento]\n"
+        "TERMOMETRO_STRESS: [VALUTA INSIEME STRESS NOTTURNO, STRESS DIURNO, TEMPO RECUPERO E EVENTUALE CORSA: VERDE se stress basso, GIALLO se stress medio, ROSSO se stress alto o recupero allungato]\n\n"
         "Subito dopo, scrivi l'analisi seguendo rigorosamente questi 4 punti:\n"
-        "1. **Bilancio Stress e Giornata (Corsa + Vita Quotidiana):** Dichiara subito se la giornata e stata stressante o equilibrata (sommando stress Garmin e corsa) e se il bilancio per dimagrire e POSITIVO o NEGATIVO.\n"
-        "2. **Dati Utili per Dimagrire e Conseguenze del Mancato Dimagrimento:** Incrocia passi, ultimi 7 giorni, confronto mensile e misure corporee. Spiega cosa comporta per il corpo (cortisolo, grasso addominale, salute metabolica a 49 anni) se non dimagrisce o resta sotto stress.\n"
-        "3. **Recupero e Alimentazione Mirata:** Consigli pratici immediati per abbassare lo stress e sbloccare il metabolismo (ricordando che NON mangia carne bianca).\n"
-        "4. **Piano per la Prossima Corsa (Data e Ritmo):** Data esatta di recupero, passo consigliato (min/km) e battiti (bpm)."
+        "1. **Coerenza Peso di Stamattina vs Giornata di Ieri:** Confronta esplicitamente l'andamento del peso (ieri vs oggi e trend recente) con quello che hai fatto ieri (passi, stress, eventuale corsa). Spiega se il responso della bilancia e coerente o dovuto a ritenzione/cortisolo.\n"
+        "2. **Stato Attuale (Ora, Sonno e Stress):** Indica l'ora attuale. Valuta come il sonno di stanotte (durata, stress durante il sonno, recupero Garmin) e l'eventuale corsa di oggi influenzano cortisolo e dimagrimento.\n"
+        "3. **Piano Pratico per il Resto della Giornata (Passi, Stress e Alimentazione):** Cosa fare nelle ore che restano oggi (passi target, gestione stress e alimentazione mirata senza carne bianca) per far scendere il peso domani mattina.\n"
+        "4. **Indicazioni per la Prossima Corsa (Data e Ritmo):** Data esatta rispettando i tempi di recupero dell'orologio, passo consigliato (min/km) e battiti (bpm)."
     )
     return call_gemini_with_fallback(prompt)
 
@@ -443,7 +522,7 @@ def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Sei un esperto dietologo sportivo e coach di corsa.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
-        "Rispondi in modo semplice e diretto, senza termini tecnici.\n"
+        "Rispondi in modo semplice e diretto, senza termini tecnici, tenendo conto dell'ora attuale, del peso mattutino e dei dati di ieri.\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
         f"Domanda dell'atleta: {domanda}"
@@ -454,8 +533,9 @@ if st.button("Scarica corse (ultimi mesi) e dati salute da Garmin"):
     with st.spinner("Scarico corse, passi, sonno, HRV e stress da Garmin..."):
         try:
             garmin = get_garmin_client()
+            oggi_it = get_now_italia().date().isoformat()
             runs_scaricate = get_recent_runs(garmin, limit=60)
-            salute_oggi = get_daily_wellness(garmin, date.today().isoformat())
+            salute_oggi = get_daily_wellness(garmin, oggi_it)
             passi_7gg = get_last_7_days_steps(garmin)
             dati_oggi_json, corsa_oggi_trovata = build_today_complete_json(garmin, salute_oggi, passi_7gg, runs_scaricate)
 
@@ -472,18 +552,18 @@ if st.button("Scarica corse (ultimi mesi) e dati salute da Garmin"):
 
 if st.session_state.get('salute_oggi'):
     s_oggi = st.session_state['salute_oggi']
+    ora_attuale_str = get_now_italia().strftime("%H:%M")
     ha_corso = st.session_state.get('corsa_oggi_trovata', False)
-    etichetta_corsa = "Si (inclusa nell'analisi)" if ha_corso else "No"
+    etichetta_corsa = "Si (inclusa)" if ha_corso else "No"
     st.info(
-        f"Oggi -> Passi: {s_oggi.get('passi_totali', 'N/D')} | "
-        f"Corsa oggi: {etichetta_corsa} | "
-        f"Stress: {s_oggi.get('stress_medio', 'N/D')} | "
-        f"FC Riposo: {s_oggi.get('fc_riposo_bpm', 'N/D')} bpm | "
-        f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')} ore"
+        f"Ore {ora_attuale_str} -> Passi finora: {s_oggi.get('passi_totali', 'N/D')} | "
+        f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')}h (Stress sonno: {s_oggi.get('stress_medio_durante_sonno', 'N/D')}) | "
+        f"Stress giorno: {s_oggi.get('stress_medio_giorno', 'N/D')} | "
+        f"Corsa oggi: {etichetta_corsa}"
     )
 
-    if st.button("Analizza giornata di oggi (Stress, Corsa se presente, Passi e Dimagrimento)"):
-        with st.spinner("Analisi completa della giornata di oggi in corso..."):
+    if st.button("Analizza Peso di oggi, Sonno, Stress e Confronto con Ieri"):
+        with st.spinner("Analisi in corso incrociando peso, sonno, stress e dati di ieri..."):
             garmin = get_garmin_client()
             dati_oggi_json, corsa_oggi_trovata = build_today_complete_json(
                 garmin, s_oggi, st.session_state.get('passi_7gg', []), st.session_state.get('runs', [])
@@ -532,9 +612,9 @@ if st.session_state.get('ultima_analisi'):
     led_dim, led_all, term_stress, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
     st.markdown("### Risultato dell'analisi")
 
-    testi_dim = {"VERDE": "Giornata buona per dimagrire", "GIALLO": "Dimagrimento medio / neutro", "ROSSO": "Freno al dimagrimento"}
-    testi_all = {"VERDE": "Stimolo / recupero ottimo", "GIALLO": "Allenamento / recupero medio", "ROSSO": "Sovraccarico o inattivita"}
-    testi_stress = {"VERDE": "Buono (basso stress / recupero)", "GIALLO": "Medio (carico moderato)", "ROSSO": "Alto (giornata/corsa stressante)"}
+    testi_dim = {"VERDE": "Andamento peso / assetto buono", "GIALLO": "Andamento medio / in corso", "ROSSO": "Freno al dimagrimento"}
+    testi_all = {"VERDE": "Recupero / stimolo ottimo", "GIALLO": "Recupero in corso / medio", "ROSSO": "Recupero allungato / fatica"}
+    testi_stress = {"VERDE": "Buono (basso stress / recupero)", "GIALLO": "Medio (attenzione al carico)", "ROSSO": "Alto (stress sonno/giorno elevato)"}
 
     c1, c2, c3 = st.columns(3)
     with c1:
@@ -550,7 +630,7 @@ if st.session_state.get('ultima_analisi'):
 if st.session_state.get('salute_oggi') or st.session_state.get('runs'):
     st.markdown("---")
     st.markdown("### Fai una domanda al Dietologo / Coach")
-    domanda = st.text_input("Chiedi qualsiasi cosa su passi, stress, dimagrimento o corsa:")
+    domanda = st.text_input("Chiedi qualsiasi cosa su peso, sonno, stress, dimagrimento o corsa:")
     if st.button("Invia domanda"):
         if domanda.strip():
             with st.spinner("Risposta in corso..."):
