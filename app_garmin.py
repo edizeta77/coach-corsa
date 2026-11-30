@@ -10,12 +10,46 @@ from google import genai
 
 st.set_page_config(page_title="Dietologo e Coach Corsa", layout="centered")
 
+st.markdown("""
+<style>
+div.stButton > button {
+    width: 100%;
+    border-radius: 10px;
+    font-weight: 700;
+    font-size: 16px;
+    padding: 0.65rem 1rem;
+    border: none;
+    transition: all 0.2s ease;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.12);
+}
+div.stButton > button:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(0,0,0,0.18);
+}
+div[data-testid="stButton"] button[kind="primary"] {
+    background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+    color: white;
+}
+div[data-testid="stButton"] button[kind="secondary"] {
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+    color: white;
+}
+.sezione-card {
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+}
+</style>
+""", unsafe_allow_html=True)
+
 def verifica_accesso():
     if st.session_state.get("autenticato"):
         return True
     st.title("Accesso Riservato")
     pwd = st.text_input("Inserisci la password dell'app:", type="password")
-    if st.button("Entra"):
+    if st.button("Entra", type="primary"):
         if pwd == st.secrets["APP_PASSWORD"]:
             st.session_state["autenticato"] = True
             st.rerun()
@@ -46,7 +80,7 @@ PROFILO_UTENTE = """
 - Preferenze alimentari: Non mangia carne bianca (pollo, tacchino, coniglio).
 """
 
-st.title("Dietologo e Coach Corsa - Garmin + Gemini")
+st.title("Dietologo e Coach Corsa")
 
 def to_float_sicuro(valore, default):
     try:
@@ -330,13 +364,14 @@ def estrai_riepilogo_corsa_singola(run_summary):
         "dislivello_m": round(run_summary.get('elevationGain', 0))
     }
 
-def get_yesterday_context(client, all_runs):
+def get_yesterday_context(client, all_runs=None):
     ieri_str = (get_now_italia().date() - timedelta(days=1)).isoformat()
     corsa_ieri = "Nessuna corsa ieri"
-    for r in all_runs:
-        if r.get('startTimeLocal', '').startswith(ieri_str):
-            corsa_ieri = estrai_riepilogo_corsa_singola(r)
-            break
+    if all_runs:
+        for r in all_runs:
+            if r.get('startTimeLocal', '').startswith(ieri_str):
+                corsa_ieri = estrai_riepilogo_corsa_singola(r)
+                break
     return {
         "data_ieri": ieri_str,
         "salute_passi_stress_ieri": get_daily_wellness(client, ieri_str),
@@ -386,21 +421,22 @@ def get_clean_run_data(client, run_summary, all_runs):
         "dati_giornata_analizzata": get_daily_wellness(client, data_corsa),
         "contesto_giornata_precedente_ieri": get_yesterday_context(client, all_runs),
         "ultimi_7_giorni_passi_e_stress": get_last_7_days_steps(client),
-        "confronto_mensile_corse": build_monthly_summary(all_runs),
+        "confronto_mensile_corse": build_monthly_summary(all_runs) if all_runs else [],
         "storico_peso_e_misure_corporee": carica_misure()[:15]
     }
     return json.dumps(pacchetto, ensure_ascii=False)
 
-def build_today_complete_json(client, salute_oggi, passi_7gg, all_runs):
+def build_today_only_json(client, salute_oggi, passi_7gg, all_runs=None):
     now_it = get_now_italia()
     oggi_str = now_it.date().isoformat()
     ora_str, fascia_str = get_fascia_oraria_info(now_it)
 
     corsa_di_oggi = None
-    for r in all_runs:
-        if r.get('startTimeLocal', '').startswith(oggi_str):
-            corsa_di_oggi = r
-            break
+    if all_runs:
+        for r in all_runs:
+            if r.get('startTimeLocal', '').startswith(oggi_str):
+                corsa_di_oggi = r
+                break
 
     if corsa_di_oggi is not None:
         return get_clean_run_data(client, corsa_di_oggi, all_runs), True
@@ -409,11 +445,10 @@ def build_today_complete_json(client, salute_oggi, passi_7gg, all_runs):
         "data_odierna": oggi_str,
         "ora_attuale_italia": ora_str,
         "stato_giornata_analizzata": fascia_str,
-        "corsa_effettuata": "Nessuna corsa registrata finora oggi",
+        "corsa_effettuata": "Analisi giornaliera (corse non caricate o nessuna corsa oggi)",
         "dati_giornata_analizzata": salute_oggi,
         "contesto_giornata_precedente_ieri": get_yesterday_context(client, all_runs),
         "ultimi_7_giorni_passi_e_stress": passi_7gg,
-        "confronto_mensile_corse": build_monthly_summary(all_runs),
         "storico_peso_e_misure_corporee": carica_misure()[:15]
     }
     return json.dumps(pacchetto, ensure_ascii=False), False
@@ -559,12 +594,35 @@ def ask_followup(dati_json, prima_analisi, domanda):
     )
     return call_gemini_with_fallback(prompt)
 
+def esegui_scarico_e_analisi_oggi():
+    garmin = get_garmin_client()
+    oggi_it = get_now_italia().date().isoformat()
+    salute_oggi = get_daily_wellness(garmin, oggi_it)
+    passi_7gg = get_last_7_days_steps(garmin)
+    runs_esistenti = st.session_state.get('runs', None)
+    dati_oggi_json, corsa_oggi_trovata = build_today_only_json(garmin, salute_oggi, passi_7gg, runs_esistenti)
+
+    st.session_state['salute_oggi'] = salute_oggi
+    st.session_state['passi_7gg'] = passi_7gg
+    st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
+    st.session_state['dati_json_correnti'] = dati_oggi_json
+    st.session_state['ultima_analisi'] = analyze_complete_day(dati_oggi_json)
+    st.session_state['risposta_domanda'] = None
+    st.session_state['auto_caricato_oggi'] = True
+
 def avvia_app():
     try:
+        if not st.session_state.get('auto_caricato_oggi'):
+            with st.spinner("Accesso effettuato! Scarico dati di oggi e preparo subito l'analisi..."):
+                try:
+                    esegui_scarico_e_analisi_oggi()
+                except Exception as e:
+                    st.error(f"Errore nello scarico automatico iniziale: {e}")
+
         storico_misure = carica_misure()
         ultima_misura = storico_misure[0] if storico_misure and isinstance(storico_misure[0], dict) else {}
 
-        with st.expander("Peso Mattutino e Misure Corporee (Sync con Garmin)", expanded=True):
+        with st.expander("Peso Mattutino e Misure Corporee (Sync con Garmin)", expanded=False):
             in_peso = st.number_input(
                 "Peso di stamattina (kg)",
                 min_value=40.0,
@@ -572,7 +630,7 @@ def avvia_app():
                 value=to_float_sicuro(ultima_misura.get("peso_kg"), 77.0),
                 step=0.1
             )
-            if st.button("Salva solo Peso di oggi (App + Garmin)"):
+            if st.button("Salva solo Peso di oggi (App + Garmin)", type="primary"):
                 with st.spinner("Salvataggio e invio a Garmin Connect..."):
                     storico_misure, ok_g, msg_g = salva_registrazione_corporea(in_peso, aggiorna_cm=False)
                     st.success(f"Peso di oggi ({round(in_peso, 1)} kg) salvato!")
@@ -591,7 +649,7 @@ def avvia_app():
             with c_m3:
                 in_collo = st.number_input("Collo (cm)", min_value=25.0, max_value=60.0, value=to_float_sicuro(ultima_misura.get("collo_cm"), 39.0), step=0.5)
 
-            if st.button("Salva Peso + Nuove Misure (App + Garmin)"):
+            if st.button("Salva Peso + Nuove Misure (App + Garmin)", type="primary"):
                 with st.spinner("Salvataggio misure e invio a Garmin Connect..."):
                     storico_misure, ok_g, msg_g = salva_registrazione_corporea(in_peso, in_addome, in_vita, in_collo, aggiorna_cm=True)
                     st.success("Peso e nuove misure salvati!")
@@ -623,56 +681,43 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
-        if st.button("Scarica corse e dati salute di oggi da Garmin"):
-            with st.spinner("Scarico dati di oggi, sonno, passi, corse e stress da Garmin..."):
-                try:
-                    garmin = get_garmin_client()
-                    oggi_it = get_now_italia().date().isoformat()
-                    runs_scaricate = get_recent_runs(garmin, limit=60)
-                    salute_oggi = get_daily_wellness(garmin, oggi_it)
-                    passi_7gg = get_last_7_days_steps(garmin)
-                    dati_oggi_json, corsa_oggi_trovata = build_today_complete_json(garmin, salute_oggi, passi_7gg, runs_scaricate)
+        st.markdown("### Comandi Rapidi Garmin")
+        col_btn1, col_btn2 = st.columns(2)
+        with col_btn1:
+            if st.button("Aggiorna e Rianalizza Oggi", type="primary"):
+                with st.spinner("Aggiorno dati di oggi e ricalcolo l'analisi..."):
+                    try:
+                        esegui_scarico_e_analisi_oggi()
+                        st.success("Giornata aggiornata e rianalizzata!")
+                    except Exception as e:
+                        st.error(f"Errore di connessione: {e}")
 
-                    st.session_state['runs'] = runs_scaricate
-                    st.session_state['salute_oggi'] = salute_oggi
-                    st.session_state['passi_7gg'] = passi_7gg
-                    st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
-                    st.session_state['ultima_analisi'] = None
-                    st.session_state['risposta_domanda'] = None
-                    st.session_state['dati_json_correnti'] = dati_oggi_json
-                    st.success(f"Dati aggiornati alla data odierna ({oggi_it})!")
-                except Exception as e:
-                    st.error(f"Errore di connessione: {e}")
+        with col_btn2:
+            if st.button("Scarica Corse (Manuale)", type="secondary"):
+                with st.spinner("Scarico lo storico delle corse da Garmin..."):
+                    try:
+                        garmin = get_garmin_client()
+                        runs_scaricate = get_recent_runs(garmin, limit=60)
+                        st.session_state['runs'] = runs_scaricate
+                        st.success(f"Trovate {len(runs_scaricate)} corse recenti!")
+                    except Exception as e:
+                        st.error(f"Errore scarico corse: {e}")
 
         if st.session_state.get('salute_oggi'):
             s_oggi = st.session_state['salute_oggi']
             now_it = get_now_italia()
             oggi_str_display = now_it.date().isoformat()
             ora_attuale_str = now_it.strftime("%H:%M")
-            ha_corso = st.session_state.get('corsa_oggi_trovata', False)
-            etichetta_corsa = "Si (inclusa)" if ha_corso else "No"
             st.info(
-                f"Oggi {oggi_str_display} - Ore {ora_attuale_str} -> Passi: {s_oggi.get('passi_totali', 'N/D')} | "
+                f"Oggi {oggi_str_display} - Ore {ora_attuale_str} -> "
+                f"Passi: {s_oggi.get('passi_totali', 'N/D')} | "
                 f"Calorie attive: {s_oggi.get('calorie_attive', 'N/D')} kcal | "
-                f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')}h | "
-                f"Corsa oggi: {etichetta_corsa}"
+                f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')}h"
             )
 
-            if st.button("Analizza come sta procedendo la giornata di oggi"):
-                with st.spinner("Valuto sonno, calorie bruciate, corsa, stress e recupero di ieri..."):
-                    garmin = get_garmin_client()
-                    oggi_it = get_now_italia().date().isoformat()
-                    salute_aggiornata = get_daily_wellness(garmin, oggi_it)
-                    st.session_state['salute_oggi'] = salute_aggiornata
-                    dati_oggi_json, corsa_oggi_trovata = build_today_complete_json(
-                        garmin, salute_aggiornata, st.session_state.get('passi_7gg', []), st.session_state.get('runs', [])
-                    )
-                    st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
-                    st.session_state['dati_json_correnti'] = dati_oggi_json
-                    st.session_state['ultima_analisi'] = analyze_complete_day(dati_oggi_json)
-                    st.session_state['risposta_domanda'] = None
-
         if st.session_state.get('runs'):
+            st.markdown("---")
+            st.markdown("### Archivio Corse (Caricato Manualmente)")
             runs = st.session_state['runs']
 
             with st.expander("Vedi tabella confronto mensile"):
@@ -684,13 +729,8 @@ def avvia_app():
                 km = round(r['distance'] / 1000, 2)
                 run_options[f"{d_str} - {r['activityName']} ({km} km)"] = r
 
-            selected_label = st.selectbox("Oppure seleziona una corsa passata:", list(run_options.keys()))
+            selected_label = st.selectbox("Seleziona una corsa da analizzare:", list(run_options.keys()))
             selected_run = run_options[selected_label]
-
-            if st.session_state.get('corsa_corrente') != selected_label:
-                st.session_state['corsa_corrente'] = selected_label
-                st.session_state['ultima_analisi'] = None
-                st.session_state['risposta_domanda'] = None
 
             passo_display = format_passo(selected_run.get('averageSpeed', 0)).replace(" min", "")
             col1, col2, col3, col4 = st.columns(4)
@@ -699,8 +739,8 @@ def avvia_app():
             col3.metric("FC Media", f"{selected_run.get('averageHR', 'N/D')} bpm")
             col4.metric("Calorie", f"{selected_run.get('calories', 'N/D')} kcal")
 
-            if st.button("Analizza questa corsa e la relativa giornata"):
-                with st.spinner("Analisi completa in corso..."):
+            if st.button("Analizza questa corsa selezionata", type="secondary"):
+                with st.spinner("Analisi della corsa e della giornata in corso..."):
                     garmin = get_garmin_client()
                     dati_json = get_clean_run_data(garmin, selected_run, runs)
                     st.session_state['dati_json_correnti'] = dati_json
@@ -708,8 +748,9 @@ def avvia_app():
                     st.session_state['risposta_domanda'] = None
 
         if st.session_state.get('ultima_analisi'):
+            st.markdown("---")
             led_dim, led_all, term_stress, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
-            st.markdown("### Risultato dell'analisi")
+            st.markdown("### Cruscotto e Analisi")
 
             testi_dim = {"VERDE": "Assetto buono per dimagrire", "GIALLO": "Giornata in corso / nella media", "ROSSO": "Stress alto frena il dimagrimento"}
             testi_all = {"VERDE": "Recupero / stimolo ottimo", "GIALLO": "Recupero in corso / medio", "ROSSO": "Recupero allungato / fatica"}
@@ -735,7 +776,7 @@ def avvia_app():
             st.markdown("---")
             st.markdown("### Fai una domanda al Dietologo / Coach")
             domanda = st.text_input("Chiedi qualsiasi cosa su peso, sonno, stress, dimagrimento o corsa:")
-            if st.button("Invia domanda"):
+            if st.button("Invia domanda al Coach", type="primary"):
                 if domanda.strip():
                     with st.spinner("Risposta in corso..."):
                         dati_json = st.session_state.get('dati_json_correnti', '')
