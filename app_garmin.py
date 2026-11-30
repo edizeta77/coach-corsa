@@ -189,6 +189,7 @@ def get_daily_wellness(client, data_str):
         dati["passi_totali"] = summary.get("totalSteps", 0)
         dati["obiettivo_passi"] = summary.get("dailyStepGoal", 0)
         dati["calorie_attive"] = summary.get("activeKilocalories", 0)
+        dati["calorie_totali_giorno"] = summary.get("totalKilocalories", 0)
         dati["fc_riposo_bpm"] = summary.get("restingHeartRate", "N/D")
         dati["stress_medio_giorno"] = summary.get("averageStressLevel", "N/D")
         dati["stress_max_giorno"] = summary.get("maxStressLevel", "N/D")
@@ -247,6 +248,7 @@ def get_last_7_days_steps(client):
             storico.append({
                 "data": giorno,
                 "passi": s.get("totalSteps", 0),
+                "calorie_attive": s.get("activeKilocalories", 0),
                 "fc_riposo": s.get("restingHeartRate", "N/D"),
                 "stress": s.get("averageStressLevel", "N/D")
             })
@@ -446,24 +448,61 @@ def render_led(titolo, colore, descrizione):
     )
     st.markdown(box, unsafe_allow_html=True)
 
-def render_termometro_stress(colore, descrizione):
+def render_batteria_stress(colore, descrizione):
     mappa = {
-        "VERDE": ("#22c55e", "#166534", "30%"),
-        "GIALLO": ("#eab308", "#854d0e", "62%"),
-        "ROSSO": ("#ef4444", "#991b1b", "95%")
+        "VERDE": ("#22c55e", "#166534", "100%", "100%"),
+        "GIALLO": ("#eab308", "#854d0e", "55%", "55%"),
+        "ROSSO": ("#ef4444", "#991b1b", "18%", "18%")
     }
-    luce, bordo, livello = mappa.get(colore.upper(), ("#9ca3af", "#4b5563", "50%"))
+    luce, bordo, livello, perc_txt = mappa.get(colore.upper(), ("#9ca3af", "#4b5563", "55%", "55%"))
     box = (
         f'<div style="border:2px solid {bordo};border-radius:10px;'
         f'padding:12px;height:100%;">'
-        f'<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">'
-        f'<div style="width:14px;height:14px;min-width:14px;'
-        f'border-radius:50%;background:{luce};box-shadow:0 0 8px {luce};">'
-        f'</div><b>Termometro Stress</b></div>'
-        f'<div style="width:100%;height:12px;background:#e5e7eb;'
-        f'border-radius:999px;overflow:hidden;border:1px solid {bordo};margin-bottom:6px;">'
-        f'<div style="width:{livello};height:100%;background:{luce};border-radius:999px;"></div></div>'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
+        f'<b>Batteria Stress</b><span style="font-size:12px;font-weight:bold;color:{luce};">{perc_txt}</span></div>'
+        f'<div style="display:flex;align-items:center;margin-bottom:8px;">'
+        f'<div style="width:100%;height:22px;border:2px solid {bordo};border-radius:5px;padding:2px;background:#f3f4f6;">'
+        f'<div style="width:{livello};height:100%;background:{luce};border-radius:2px;"></div></div>'
+        f'<div style="width:4px;height:10px;background:{bordo};border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
         f'<span style="font-size:13px;">{descrizione}</span></div>'
+    )
+    st.markdown(box, unsafe_allow_html=True)
+
+def render_indicatore_calorie(dati_json_str):
+    cal_attive = 0
+    passi = 0
+    ha_corso = False
+    try:
+        dati = json.loads(dati_json_str) if dati_json_str else {}
+        salute = dati.get("dati_giornata_analizzata", {})
+        cal_val = salute.get("calorie_attive", 0)
+        passi_val = salute.get("passi_totali", 0)
+        cal_attive = int(cal_val) if isinstance(cal_val, (int, float)) else 0
+        passi = int(passi_val) if isinstance(passi_val, (int, float)) else 0
+        corsa = dati.get("corsa_effettuata", "")
+        ha_corso = isinstance(corsa, dict)
+    except Exception:
+        pass
+
+    target_cal = 750 if ha_corso else 450
+    perc = min(100, round((cal_attive / target_cal) * 100)) if target_cal > 0 else 0
+
+    if perc >= 80:
+        luce, bordo = "#22c55e", "#166534"
+    elif perc >= 40:
+        luce, bordo = "#eab308", "#854d0e"
+    else:
+        luce, bordo = "#3b82f6", "#1d4ed8"
+
+    box = (
+        f'<div style="border:2px solid {bordo};border-radius:10px;'
+        f'padding:12px;height:100%;">'
+        f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
+        f'<b>Calorie Bruciate</b><span style="font-size:12px;font-weight:bold;color:{luce};">{cal_attive} / {target_cal} kcal</span></div>'
+        f'<div style="width:100%;height:14px;background:#e5e7eb;'
+        f'border-radius:999px;overflow:hidden;border:1px solid {bordo};margin-bottom:8px;">'
+        f'<div style="width:{perc}%;height:100%;background:{luce};border-radius:999px;"></div></div>'
+        f'<span style="font-size:13px;"><b>{cal_attive} kcal</b> attive ({passi:,} passi{" + corsa" if ha_corso else ""})</span></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -494,17 +533,17 @@ def analyze_complete_day(dati_json):
         "Usa un linguaggio semplice, diretto e concreto, senza termini tecnici.\n\n"
         f"Dati completi:\n{dati_json}\n\n"
         "REGOLE OBBLIGATORIE DI ANALISI:\n"
-        "1. FOCUS SULLA GIORNATA DI OGGI IN TEMPO REALE: Il centro dell'analisi e COME STA PROCEDENDO LA GIORNATA DI OGGI ('dati_giornata_analizzata' + eventuale 'corsa_effettuata' oggi) in rapporto all'ora attuale ('ora_attuale_italia' e 'stato_giornata_analizzata'). Valuta subito il sonno della notte appena passata (durata, stress durante il sonno, ricarica Body Battery, HRV), i passi accumulati finora oggi rispetto all'ora, lo stress diurno odierno e l'eventuale corsa fatta oggi. Non giudicare mai la giornata come conclusa se e ancora mattina o pomeriggio.\n"
+        "1. FOCUS SULLA GIORNATA DI OGGI IN TEMPO REALE: Il centro dell'analisi e COME STA PROCEDENDO LA GIORNATA DI OGGI ('dati_giornata_analizzata' + eventuale 'corsa_effettuata' oggi) in rapporto all'ora attuale ('ora_attuale_italia' e 'stato_giornata_analizzata'). Valuta subito il sonno della notte appena passata (durata, stress durante il sonno, ricarica Body Battery, HRV), i passi e le calorie attive ('calorie_attive') bruciate finora oggi rispetto all'ora, lo stress diurno odierno e l'eventuale corsa fatta oggi. Non giudicare mai la giornata come conclusa se e ancora mattina o pomeriggio.\n"
         "2. RUOLO DI IERI (SOLO RECUPERO E PESO MATTUTINO): Usa 'contesto_giornata_precedente_ieri' (eventuale corsa di ieri e passi di ieri) solo come riferimento secondario per due cose precise: (a) verificare se oggi hai ancora fatica o tempi di recupero residui dalla corsa/passi di ieri, e (b) spiegare in poche righe se il peso di stamattina risente di ritenzione idrica da sforzo o stress di ieri.\n"
         "3. STRESS E RECUPERO GARMIN: Controlla 'stress_medio_durante_sonno', 'stress_medio_giorno' e 'tempo_recupero_ore_garmin'. Se lo stress nel sonno o di giorno e alto, oppure l'orologio segnala ore di recupero elevate, segnalalo chiaramente.\n\n"
         "PRIME TRE RIGHE OBBLIGATORIE (scegli solo VERDE, GIALLO o ROSSO):\n"
-        "LED_DIMAGRIMENTO: [VERDE se oggi sonno, passi finora e trend peso favoriscono il dimagrimento, GIALLO se nella media o giornata appena iniziata, ROSSO se stress/cortisolo alto frena il dimagrimento]\n"
+        "LED_DIMAGRIMENTO: [VERDE se oggi sonno, passi/calorie finora e trend peso favoriscono il dimagrimento, GIALLO se nella media o giornata appena iniziata, ROSSO se stress/cortisolo alto frena il dimagrimento]\n"
         "LED_ALLENAMENTO: [VERDE se recupero/corsa di oggi ottimali, GIALLO se recupero in corso o carico medio, ROSSO se recupero allungato o affaticamento]\n"
-        "TERMOMETRO_STRESS: [VALUTA STRESS NOTTURNO, STRESS ODIERNO, ORE RECUPERO E CORSA: VERDE se stress basso, GIALLO se stress medio, ROSSO se stress alto o recupero allungato]\n\n"
+        "TERMOMETRO_STRESS: [VALUTA STRESS NOTTURNO, STRESS ODIERNO, ORE RECUPERO E CORSA: VERDE se stress basso e batteria piena, GIALLO se stress medio, ROSSO se stress alto o recupero allungato]\n\n"
         "Subito dopo, scrivi l'analisi seguendo rigorosamente questi 4 punti:\n"
-        "1. **Come Sta Procedendo Oggi (Sonno, Passi Finora e Corsa):** Indica l'ora attuale ('ora_attuale_italia'). Valuta come e partita e come sta andando la giornata di oggi in base al sonno di stanotte, ai passi fatti finora, allo stress odierno e all'eventuale corsa di oggi.\n"
+        "1. **Come Sta Procedendo Oggi (Sonno, Calorie Bruciate e Corsa):** Indica l'ora attuale ('ora_attuale_italia'). Valuta come e partita e come sta andando la giornata di oggi in base al sonno di stanotte, ai passi e alle calorie attive ('calorie_attive') bruciate finora, allo stress odierno e all'eventuale corsa di oggi.\n"
         "2. **Peso Mattutino e Effetto di Ieri (Recupero e Liquidi):** Collega il peso registrato stamattina con l'eventuale corsa e i passi di ieri, spiegando se ci sono fatica residua da smaltire o ritenzione idrica post-sforzo/cortisolo.\n"
-        "3. **Cosa Fare da Adesso a Stasera (Passi, Stress e Alimentazione):** Obiettivi pratici per le ore che mancano alla mezzanotte: quanti passi aggiungere, come tenere basso lo stress/cortisolo e come impostare i pasti (senza carne bianca).\n"
+        "3. **Cosa Fare da Adesso a Stasera (Passi, Calorie e Alimentazione):** Obiettivi pratici per le ore che mancano alla mezzanotte: quanti passi e quante calorie attive aggiungere, come tenere basso lo stress/cortisolo e come impostare i pasti (senza carne bianca).\n"
         "4. **Prossima Corsa (Data e Ritmo):** Quando correre (oggi se non hai ancora corso e hai recuperato, oppure la data esatta rispettando le ore di recupero Garmin), passo consigliato (min/km) e battiti (bpm)."
     )
     return call_gemini_with_fallback(prompt)
@@ -561,149 +600,4 @@ try:
                     st.warning(msg_g)
 
         if storico_misure:
-            st.markdown("**Storico peso e misure (ultimi 10):**")
-            st.dataframe(storico_misure[:10], use_container_width=True)
-            st.download_button(
-                label="Scarica backup (misure.json)",
-                data=json.dumps(storico_misure, indent=2, ensure_ascii=False),
-                file_name="misure.json",
-                mime="application/json"
-            )
-
-        file_caricato = st.file_uploader("Ripristina backup (misure.json)", type=["json"])
-        if file_caricato is not None:
-            try:
-                dati_ripristinati = json.load(file_caricato)
-                if isinstance(dati_ripristinati, list):
-                    st.session_state["storico_misure_mem"] = dati_ripristinati
-                    storico_misure = dati_ripristinati
-                    st.success("Backup ripristinato con successo!")
-                else:
-                    st.error("Il file deve contenere una lista di misurazioni.")
-            except Exception:
-                st.error("File non valido.")
-
-    if st.button("Scarica corse e dati salute di oggi da Garmin"):
-        with st.spinner("Scarico dati di oggi, sonno, passi, corse e stress da Garmin..."):
-            try:
-                garmin = get_garmin_client()
-                oggi_it = get_now_italia().date().isoformat()
-                runs_scaricate = get_recent_runs(garmin, limit=60)
-                salute_oggi = get_daily_wellness(garmin, oggi_it)
-                passi_7gg = get_last_7_days_steps(garmin)
-                dati_oggi_json, corsa_oggi_trovata = build_today_complete_json(garmin, salute_oggi, passi_7gg, runs_scaricate)
-
-                st.session_state['runs'] = runs_scaricate
-                st.session_state['salute_oggi'] = salute_oggi
-                st.session_state['passi_7gg'] = passi_7gg
-                st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
-                st.session_state['ultima_analisi'] = None
-                st.session_state['risposta_domanda'] = None
-                st.session_state['dati_json_correnti'] = dati_oggi_json
-                st.success(f"Dati aggiornati alla data odierna ({oggi_it})!")
-            except Exception as e:
-                st.error(f"Errore di connessione: {e}")
-
-    if st.session_state.get('salute_oggi'):
-        s_oggi = st.session_state['salute_oggi']
-        now_it = get_now_italia()
-        oggi_str_display = now_it.date().isoformat()
-        ora_attuale_str = now_it.strftime("%H:%M")
-        ha_corso = st.session_state.get('corsa_oggi_trovata', False)
-        etichetta_corsa = "Si (inclusa)" if ha_corso else "No"
-        st.info(
-            f"Oggi {oggi_str_display} - Ore {ora_attuale_str} -> Passi finora: {s_oggi.get('passi_totali', 'N/D')} | "
-            f"Sonno: {s_oggi.get('ore_sonno_totali', 'N/D')}h (Stress sonno: {s_oggi.get('stress_medio_durante_sonno', 'N/D')}) | "
-            f"Stress oggi: {s_oggi.get('stress_medio_giorno', 'N/D')} | "
-            f"Corsa oggi: {etichetta_corsa}"
-        )
-
-        if st.button("Analizza come sta procedendo la giornata di oggi"):
-            with st.spinner("Valuto sonno, passi finora, corsa, stress e recupero di ieri..."):
-                garmin = get_garmin_client()
-                oggi_it = get_now_italia().date().isoformat()
-                salute_aggiornata = get_daily_wellness(garmin, oggi_it)
-                st.session_state['salute_oggi'] = salute_aggiornata
-                dati_oggi_json, corsa_oggi_trovata = build_today_complete_json(
-                    garmin, salute_aggiornata, st.session_state.get('passi_7gg', []), st.session_state.get('runs', [])
-                )
-                st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
-                st.session_state['dati_json_correnti'] = dati_oggi_json
-                st.session_state['ultima_analisi'] = analyze_complete_day(dati_oggi_json)
-                st.session_state['risposta_domanda'] = None
-
-    if st.session_state.get('runs'):
-        runs = st.session_state['runs']
-
-        with st.expander("Vedi tabella confronto mensile"):
-            st.dataframe(build_monthly_summary(runs), use_container_width=True)
-
-        run_options = {}
-        for r in runs:
-            d_str = r['startTimeLocal'][:10]
-            km = round(r['distance'] / 1000, 2)
-            run_options[f"{d_str} - {r['activityName']} ({km} km)"] = r
-
-        selected_label = st.selectbox("Oppure seleziona una corsa passata:", list(run_options.keys()))
-        selected_run = run_options[selected_label]
-
-        if st.session_state.get('corsa_corrente') != selected_label:
-            st.session_state['corsa_corrente'] = selected_label
-            st.session_state['ultima_analisi'] = None
-            st.session_state['risposta_domanda'] = None
-
-        passo_display = format_passo(selected_run.get('averageSpeed', 0)).replace(" min", "")
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("Distanza", f"{round(selected_run['distance']/1000, 2)} km")
-        col2.metric("Passo Medio", passo_display)
-        col3.metric("FC Media", f"{selected_run.get('averageHR', 'N/D')} bpm")
-        col4.metric("Calorie", f"{selected_run.get('calories', 'N/D')} kcal")
-
-        if st.button("Analizza questa corsa e la relativa giornata"):
-            with st.spinner("Analisi completa in corso..."):
-                garmin = get_garmin_client()
-                dati_json = get_clean_run_data(garmin, selected_run, runs)
-                st.session_state['dati_json_correnti'] = dati_json
-                st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
-                st.session_state['risposta_domanda'] = None
-
-    if st.session_state.get('ultima_analisi'):
-        led_dim, led_all, term_stress, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
-        st.markdown("### Risultato dell'analisi")
-
-        testi_dim = {"VERDE": "Giornata ben avviata / assetto buono", "GIALLO": "Giornata in corso / nella media", "ROSSO": "Stress alto frena il dimagrimento"}
-        testi_all = {"VERDE": "Recupero / stimolo ottimo", "GIALLO": "Recupero in corso / medio", "ROSSO": "Recupero allungato / fatica"}
-        testi_stress = {"VERDE": "Buono (basso stress / recupero)", "GIALLO": "Medio (attenzione al carico)", "ROSSO": "Alto (stress sonno/giorno elevato)"}
-
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            render_led("Dimagrimento", led_dim, testi_dim[led_dim])
-        with c2:
-            render_led("Allenamento", led_all, testi_all[led_all])
-        with c3:
-            render_termometro_stress(term_stress, testi_stress[term_stress])
-
-        st.markdown("")
-        st.write(testo)
-
-    if st.session_state.get('salute_oggi') or st.session_state.get('runs'):
-        st.markdown("---")
-        st.markdown("### Fai una domanda al Dietologo / Coach")
-        domanda = st.text_input("Chiedi qualsiasi cosa su peso, sonno, stress, dimagrimento o corsa:")
-        if st.button("Invia domanda"):
-            if domanda.strip():
-                with st.spinner("Risposta in corso..."):
-                    dati_json = st.session_state.get('dati_json_correnti', '')
-                    analisi_prec = st.session_state.get('ultima_analisi', 'Nessuna')
-                    risp = ask_followup(dati_json, analisi_prec, domanda)
-                    st.session_state['risposta_domanda'] = risp
-            else:
-                st.warning("Scrivi prima una domanda.")
-
-        if st.session_state.get('risposta_domanda'):
-            st.markdown("#### Risposta")
-            st.write(st.session_state['risposta_domanda'])
-
-except Exception as e:
-    st.error(f"Errore imprevisto nell'app: {e}")
-    st.code(traceback.format_exc())
+            st.markdown("**Storico
