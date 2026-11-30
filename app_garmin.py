@@ -468,4 +468,4 @@ def render_termometro_stress(colore, descrizione):
 def estrai_led_e_testo(risposta_grezza):
     led_dim = "GIALLO"
     led_all = "GIALLO"
-    term_stress = "GIALLO
+    term_stress = "GIALLO"
