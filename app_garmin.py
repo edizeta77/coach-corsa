@@ -13,8 +13,8 @@ st.set_page_config(page_title="Il mio diario atletico", page_icon="🏃", layout
 st.markdown("""
 <style>
 .stApp, .main, [data-testid="stAppViewContainer"] {
-    background-color: #f8fafc !important;
-    color: #0f172a !important;
+    background-color: #f4f6f9 !important;
+    color: #111827 !important;
     opacity: 1 !important;
 }
 [data-testid="stMarkdownContainer"],
@@ -26,119 +26,107 @@ st.markdown("""
 [data-testid="stMarkdownContainer"] h2,
 [data-testid="stMarkdownContainer"] h3,
 [data-testid="stMarkdownContainer"] h4 {
-    color: #0f172a !important;
+    color: #111827 !important;
     opacity: 1 !important;
 }
 .hero-banner {
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #1d4ed8 100%);
-    color: #ffffff !important;
-    border-radius: 16px;
-    padding: 20px 22px;
-    margin-bottom: 16px;
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.18);
-    border-bottom: 4px solid #3b82f6;
+    background-color: #1e293b !important;
+    color: #f8fafc !important;
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+    border: 1px solid #334155;
+    border-left: 5px solid #3b82f6;
 }
 .hero-title {
-    font-size: 26px;
-    font-weight: 800;
-    letter-spacing: -0.5px;
+    font-size: 24px;
+    font-weight: 700;
     margin: 0;
-    color: #ffffff !important;
+    color: #f8fafc !important;
 }
 .hero-sub {
     font-size: 13px;
-    color: #e2e8f0 !important;
+    color: #cbd5e1 !important;
     margin-top: 4px;
 }
 div.stButton > button {
     width: 100%;
-    border-radius: 12px;
-    font-weight: 700;
-    font-size: 15px;
-    padding: 0.7rem 1rem;
-    border: none;
-    transition: all 0.2s ease;
-    box-shadow: 0 3px 8px rgba(0,0,0,0.12);
+    border-radius: 10px;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 0.65rem 1rem;
+    border: 1px solid #cbd5e1;
     opacity: 1 !important;
 }
-div.stButton > button:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 6px 14px rgba(0,0,0,0.18);
-}
 div[data-testid="stButton"] button[kind="primary"] {
-    background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+    background-color: #1d4ed8 !important;
+    border-color: #1e40af !important;
     color: #ffffff !important;
 }
 div[data-testid="stButton"] button[kind="secondary"] {
-    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-    color: #ffffff !important;
+    background-color: #ffffff !important;
+    border-color: #94a3b8 !important;
+    color: #111827 !important;
+}
+.card-box {
+    background-color: #ffffff !important;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #334155;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-top: 10px;
+    margin-bottom: 10px;
+    color: #111827 !important;
+    opacity: 1 !important;
 }
 .card-garmin {
-    background: #ffffff !important;
-    border: 1.5px solid #93c5fd;
-    border-left: 6px solid #2563eb;
-    border-radius: 14px;
-    padding: 14px 16px;
-    margin-top: 10px;
-    margin-bottom: 10px;
-    color: #0f172a !important;
-    opacity: 1 !important;
-    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
+    border-left-color: #2563eb;
 }
 .card-notte {
-    background: #ffffff !important;
-    border: 1.5px solid #c4b5fd;
-    border-left: 6px solid #7c3aed;
-    border-radius: 14px;
-    padding: 14px 16px;
-    margin-top: 10px;
-    margin-bottom: 10px;
-    color: #0f172a !important;
-    opacity: 1 !important;
-    box-shadow: 0 4px 12px rgba(124, 58, 237, 0.08);
+    border-left-color: #475569;
 }
 .badge-garmin {
-    background: #dbeafe !important;
-    color: #1e3a8a !important;
-    border-left: 5px solid #2563eb;
+    background-color: #e2e8f0 !important;
+    color: #0f172a !important;
+    border: 1px solid #94a3b8;
+    border-left: 4px solid #2563eb;
     border-radius: 10px;
     padding: 10px 14px;
-    font-weight: 700;
+    font-weight: 600;
     margin-bottom: 12px;
     opacity: 1 !important;
 }
 .badge-notte {
-    background: #ede9fe !important;
-    color: #4c1d95 !important;
-    border-left: 5px solid #7c3aed;
+    background-color: #e2e8f0 !important;
+    color: #0f172a !important;
+    border: 1px solid #94a3b8;
+    border-left: 4px solid #475569;
     border-radius: 10px;
     padding: 10px 14px;
-    font-weight: 700;
+    font-weight: 600;
     margin-bottom: 12px;
     opacity: 1 !important;
 }
 .box-analisi-testo {
-    background: #ffffff !important;
-    border: 1.5px solid #cbd5e1;
-    border-radius: 14px;
+    background-color: #ffffff !important;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
     padding: 16px 18px;
     margin-top: 10px;
     margin-bottom: 14px;
-    color: #0f172a !important;
+    color: #111827 !important;
     opacity: 1 !important;
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
 }
 .box-post-corsa {
-    background: #dcfce7 !important;
-    border: 1.5px solid #34d399;
-    border-left: 6px solid #059669;
-    border-radius: 14px;
-    padding: 16px;
+    background-color: #f1f5f9 !important;
+    border: 1px solid #94a3b8;
+    border-left: 4px solid #15803d;
+    border-radius: 12px;
+    padding: 14px 16px;
     margin-top: 12px;
     margin-bottom: 12px;
-    color: #064e3b !important;
+    color: #111827 !important;
     opacity: 1 !important;
-    box-shadow: 0 4px 12px rgba(5, 150, 105, 0.1);
 }
 </style>
 """, unsafe_allow_html=True)
@@ -260,9 +248,9 @@ def invia_peso_a_garmin(peso_kg, massa_grassa_perc=None):
                 unitKey="kg",
                 timestamp=timestamp_str
             )
-        return True, "Sincronizzato anche su Garmin Connect!"
+        return True, "Peso segnato su Garmin Connect."
     except Exception as e:
-        return False, f"Salvato nell'app, ma errore invio a Garmin: {e}"
+        return False, f"Salvato nell'app, ma errore invio a Garmin Connect: {e}"
 
 
 def carica_misure():
@@ -687,43 +675,42 @@ def call_gemini_with_fallback(prompt):
 
 def render_led(titolo, colore, descrizione):
     mappa = {
-        "VERDE": ("#22c55e", "#166534", "#f0fdf4"),
-        "GIALLO": ("#eab308", "#854d0e", "#fefce8"),
-        "ROSSO": ("#ef4444", "#991b1b", "#fef2f2")
+        "VERDE": ("#15803d", "#86efac", "#f8fafc"),
+        "GIALLO": ("#a16207", "#fde047", "#f8fafc"),
+        "ROSSO": ("#b91c1c", "#fca5a5", "#f8fafc")
     }
-    luce, bordo, sfondo = mappa.get(colore.upper(), ("#9ca3af", "#4b5563", "#f9fafb"))
+    luce, bordo, sfondo = mappa.get(colore.upper(), ("#475569", "#cbd5e1", "#f8fafc"))
     box = (
-        f'<div style="background:{sfondo};border:1.5px solid {bordo};border-radius:14px;'
-        f'padding:14px;display:flex;align-items:center;gap:12px;height:100%;opacity:1;'
-        f'box-shadow:0 3px 10px rgba(0,0,0,0.06);">'
-        f'<div style="width:24px;height:24px;min-width:24px;'
-        f'border-radius:50%;background:{luce};box-shadow:0 0 12px {luce};">'
-        f'</div><div><b style="color:#0f172a;font-size:14px;">{titolo}</b><br>'
-        f'<span style="font-size:12.5px;color:#1e293b;">{descrizione}</span></div></div>'
+        f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:12px;'
+        f'padding:14px;display:flex;align-items:center;gap:12px;height:100%;opacity:1;">'
+        f'<div style="width:18px;height:18px;min-width:18px;'
+        f'border-radius:50%;background-color:{luce};">'
+        f'</div><div><b style="color:#111827;font-size:14px;">{titolo}</b><br>'
+        f'<span style="font-size:12.5px;color:#374151;">{descrizione}</span></div></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
 
 def render_batteria_stress(colore, descrizione):
     mappa = {
-        "VERDE": ("#22c55e", "#166534", "#f0fdf4", "100%", "100%"),
-        "GIALLO": ("#eab308", "#854d0e", "#fefce8", "55%", "55%"),
-        "ROSSO": ("#ef4444", "#991b1b", "#fef2f2", "18%", "18%")
+        "VERDE": ("#15803d", "#86efac", "#f8fafc", "100%", "100%"),
+        "GIALLO": ("#a16207", "#fde047", "#f8fafc", "55%", "55%"),
+        "ROSSO": ("#b91c1c", "#fca5a5", "#f8fafc", "20%", "20%")
     }
     luce, bordo, sfondo, livello, perc_txt = mappa.get(
-        colore.upper(), ("#9ca3af", "#4b5563", "#f9fafb", "55%", "55%")
+        colore.upper(), ("#475569", "#cbd5e1", "#f8fafc", "55%", "55%")
     )
     box = (
-        f'<div style="background:{sfondo};border:1.5px solid {bordo};border-radius:14px;'
-        f'padding:14px;height:100%;opacity:1;box-shadow:0 3px 10px rgba(0,0,0,0.06);">'
+        f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:12px;'
+        f'padding:14px;height:100%;opacity:1;">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
-        f'<b style="color:#0f172a;font-size:14px;">Batteria Stress</b>'
-        f'<span style="font-size:12px;font-weight:800;color:{bordo};">{perc_txt}</span></div>'
+        f'<b style="color:#111827;font-size:14px;">Batteria Stress</b>'
+        f'<span style="font-size:12px;font-weight:700;color:{luce};">{perc_txt}</span></div>'
         f'<div style="display:flex;align-items:center;margin-bottom:8px;">'
-        f'<div style="width:100%;height:20px;border:2px solid {bordo};border-radius:6px;padding:2px;background:#ffffff;">'
-        f'<div style="width:{livello};height:100%;background:{luce};border-radius:3px;"></div></div>'
-        f'<div style="width:4px;height:10px;background:{bordo};border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
-        f'<span style="font-size:12.5px;color:#1e293b;">{descrizione}</span></div>'
+        f'<div style="width:100%;height:18px;border:1.5px solid #475569;border-radius:5px;padding:2px;background-color:#ffffff;">'
+        f'<div style="width:{livello};height:100%;background-color:{luce};border-radius:2px;"></div></div>'
+        f'<div style="width:4px;height:8px;background-color:#475569;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
+        f'<span style="font-size:12.5px;color:#374151;">{descrizione}</span></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -863,19 +850,47 @@ def avvia_app():
         peso_att_label = f"{peso_default} kg"
         addome_att_label = f"{ultima_misura.get('addome_cm')} cm" if ultima_misura.get('addome_cm') else "N/D"
 
-        with st.expander(f"⚖️ 1. Peso Mattutino e Misure Corporee (Ultimo: {peso_att_label} | Addome: {addome_att_label})", expanded=False):
+        st.markdown(
+            '<div class="card-box card-garmin">'
+            '<div style="font-weight:700;font-size:15px;color:#111827;">⚖️ Segna Peso su Garmin Connect</div>'
+            '<div style="font-size:13px;color:#374151;margin-top:2px;">Inserisci il peso di oggi per salvarlo nell\'app e inviarlo subito a Garmin Connect.</div>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+        col_p1, col_p2 = st.columns([1, 1])
+        with col_p1:
+            peso_rapido = st.number_input(
+                "Peso da segnare su Garmin Connect (kg)",
+                min_value=40.0,
+                max_value=150.0,
+                value=to_float_sicuro(peso_default, 77.0),
+                step=0.1,
+                key="input_peso_garmin_diretto"
+            )
+        with col_p2:
+            st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
+            if st.button("Segna su Garmin Connect", type="primary", key="btn_segna_peso_garmin"):
+                with st.spinner("Invio del peso a Garmin Connect..."):
+                    storico_misure, ok_g, msg_g = salva_registrazione_corporea(peso_rapido, aggiorna_cm=False)
+                    aggiorna_analisi_con_misure()
+                    if ok_g:
+                        st.success(f"Peso {round(peso_rapido, 1)} kg salvato. {msg_g}")
+                    else:
+                        st.warning(msg_g)
+
+        with st.expander(f"📏 Dettaglio Misure Corporee e Storico (Ultimo: {peso_att_label} | Addome: {addome_att_label})", expanded=False):
             in_peso = st.number_input(
-                "Peso di stamattina (kg)",
+                "Peso (kg)",
                 min_value=40.0,
                 max_value=150.0,
                 value=to_float_sicuro(peso_default, 77.0),
                 step=0.1
             )
-            if st.button("Salva solo Peso di oggi (App + Garmin)", type="primary"):
+            if st.button("Salva solo Peso (App + Garmin Connect)", type="primary"):
                 with st.spinner("Salvataggio peso e aggiornamento analisi coach..."):
                     storico_misure, ok_g, msg_g = salva_registrazione_corporea(in_peso, aggiorna_cm=False)
                     aggiorna_analisi_con_misure()
-                    st.success(f"Peso di oggi ({round(in_peso, 1)} kg) salvato!")
+                    st.success(f"Peso di oggi ({round(in_peso, 1)} kg) salvato.")
                     if ok_g:
                         st.info(msg_g)
                     else:
@@ -900,13 +915,13 @@ def avvia_app():
                     value=to_float_sicuro(ultima_misura.get("collo_cm"), 39.0), step=0.5
                 )
 
-            if st.button("Salva Peso + Nuove Misure (App + Garmin)", type="primary"):
+            if st.button("Salva Peso + Nuove Misure (App + Garmin Connect)", type="primary"):
                 with st.spinner("Salvataggio misure e aggiornamento analisi coach..."):
                     storico_misure, ok_g, msg_g = salva_registrazione_corporea(
                         in_peso, in_addome, in_vita, in_collo, aggiorna_cm=True
                     )
                     aggiorna_analisi_con_misure()
-                    st.success("Peso e nuove misure salvati!")
+                    st.success("Peso e nuove misure salvati.")
                     if ok_g:
                         st.info(msg_g)
                     else:
@@ -929,7 +944,7 @@ def avvia_app():
                 st.markdown("**Storico peso e misure (ultimi 10):**")
                 st.dataframe(storico_misure[:10], use_container_width=True)
                 st.download_button(
-                    label="Scarica backup misure sul telefono (misure.json)",
+                    label="Scarica backup misure (misure.json)",
                     data=json.dumps(storico_misure, indent=2, ensure_ascii=False),
                     file_name="misure.json",
                     mime="application/json"
@@ -943,16 +958,16 @@ def avvia_app():
                         st.session_state["storico_misure_mem"] = dati_ripristinati
                         storico_misure = dati_ripristinati
                         aggiorna_analisi_con_misure()
-                        st.success("Backup ripristinato con successo!")
+                        st.success("Backup ripristinato.")
                     else:
                         st.error("Il file deve contenere una lista di misurazioni.")
                 except Exception:
                     st.error("File non valido.")
 
         st.markdown(
-            '<div class="card-garmin">'
-            '<div style="font-weight:800;font-size:15px;color:#1e40af;">🔵 2. GARMIN CONNECT (Dati di Oggi e Storico Corse)</div>'
-            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Aggiorna i dati giornalieri da Garmin oppure apri l\'archivio delle uscite.</div>'
+            '<div class="card-box card-garmin">'
+            '<div style="font-weight:700;font-size:15px;color:#111827;">Garmin Connect — Dati di Oggi e Storico Corse</div>'
+            '<div style="font-size:13px;color:#374151;margin-top:2px;">Aggiorna i dati giornalieri da Garmin oppure apri l\'archivio delle uscite.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -973,14 +988,14 @@ def avvia_app():
                         garmin = get_garmin_client()
                         runs_scaricate = get_recent_runs(garmin, limit=60)
                         st.session_state['runs'] = runs_scaricate
-                        st.success(f"Trovate {len(runs_scaricate)} corse recenti!")
+                        st.success(f"Trovate {len(runs_scaricate)} corse recenti.")
                     except Exception as e:
                         st.error(f"Errore scarico corse: {e}")
 
         st.markdown(
-            '<div class="card-notte">'
-            '<div style="font-weight:800;font-size:15px;color:#5b21b6;">🌙 3. FINE GIORNATA (Prima di Andare a Letto)</div>'
-            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Chiudi la giornata con i dati Garmin e calcola il peso previsto per domattina.</div>'
+            '<div class="card-box card-notte">'
+            '<div style="font-weight:700;font-size:15px;color:#111827;">Fine Giornata</div>'
+            '<div style="font-size:13px;color:#374151;margin-top:2px;">Chiudi la giornata con i dati Garmin e calcola il peso previsto per domattina.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1018,16 +1033,16 @@ def avvia_app():
             cal_att = int(to_float_sicuro(s_oggi.get("calorie_attive"), 0))
             passi_att = int(to_float_sicuro(s_oggi.get("passi_totali"), 0))
             riepilogo_txt = (
-                f"🔵 Oggi {oggi_str_display} - Ore {ora_attuale_str} -> "
-                f"Passi Garmin: {passi_att} | "
-                f"Calorie attive Garmin: {cal_att} kcal | "
+                f"Oggi {oggi_str_display} — Ore {ora_attuale_str} • "
+                f"Passi Garmin: {passi_att} • "
+                f"Calorie attive Garmin: {cal_att} kcal • "
                 f"Corsa oggi: {'Si (Garmin)' if ha_corso else 'No'}"
             )
             st.info(riepilogo_txt)
 
         if st.session_state.get('runs'):
             st.markdown("---")
-            st.markdown("### 🏃 Archivio Corse Garmin")
+            st.markdown("### Archivio Corse Garmin")
             runs = st.session_state['runs']
 
             with st.expander("Vedi tabella confronto mensile"):
@@ -1067,17 +1082,17 @@ def avvia_app():
 
             if is_notte_curr:
                 st.markdown(
-                    '<div class="badge-notte">🌙 GIORNATA CONCLUSA: Resoconto Finale e Previsione Peso Domattina</div>',
+                    '<div class="badge-notte">Giornata conclusa: Resoconto Finale e Previsione Peso Domattina</div>',
                     unsafe_allow_html=True
                 )
             else:
                 st.markdown(
-                    '<div class="badge-garmin">🔵 Modalita attiva: Solo Garmin Connect</div>',
+                    '<div class="badge-garmin">Modalita attiva: Solo Garmin Connect</div>',
                     unsafe_allow_html=True
                 )
 
             led_dim, led_all, term_stress, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
-            st.markdown("### 📊 Cruscotto e Analisi del Dietologo Sportivo & Coach")
+            st.markdown("### Cruscotto e Analisi del Dietologo Sportivo & Coach")
 
             testi_dim = {
                 "VERDE": "Assetto buono per dimagrire",
@@ -1105,7 +1120,7 @@ def avvia_app():
 
             if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
                 st.markdown(
-                    f'<div class="box-post-corsa"><b>🥗 Cosa Mangiare Subito Dopo la Corsa di Oggi:</b><br>{box_post_corsa}</div>',
+                    f'<div class="box-post-corsa"><b>Cosa Mangiare Subito Dopo la Corsa di Oggi:</b><br>{box_post_corsa}</div>',
                     unsafe_allow_html=True
                 )
 
@@ -1115,7 +1130,7 @@ def avvia_app():
 
         if st.session_state.get('salute_oggi') or st.session_state.get('runs'):
             st.markdown("---")
-            st.markdown("### 💬 Chiedi al tuo Dietologo Sportivo & Coach")
+            st.markdown("### Chiedi al tuo Dietologo Sportivo & Coach")
             domanda = st.text_input("Fai una domanda su Garmin, peso, misure, calorie, stress o corsa:")
             if st.button("Invia domanda al Coach", type="primary"):
                 if domanda.strip():
