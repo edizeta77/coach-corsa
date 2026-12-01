@@ -9,21 +9,38 @@ from garminconnect import Garmin
 from google import genai
 
 try:
+    import fitatu_api as fitatu_pkg
     from fitatu_api import FitatuApiClient
     FITATU_LIB_DISPONIBILE = True
 except Exception:
+    fitatu_pkg = None
+    FitatuApiClient = None
     FITATU_LIB_DISPONIBILE = False
 
 st.set_page_config(page_title="Il mio diario atletico", page_icon="🏃", layout="centered")
 
 st.markdown("""
 <style>
-.stApp {
-    background-color: #f8fafc;
+.stApp, .main, [data-testid="stAppViewContainer"] {
+    background-color: #f8fafc !important;
+    color: #0f172a !important;
+    opacity: 1 !important;
+}
+[data-testid="stMarkdownContainer"],
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li,
+[data-testid="stMarkdownContainer"] strong,
+[data-testid="stMarkdownContainer"] b,
+[data-testid="stMarkdownContainer"] h1,
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3,
+[data-testid="stMarkdownContainer"] h4 {
+    color: #0f172a !important;
+    opacity: 1 !important;
 }
 .hero-banner {
     background: linear-gradient(135deg, #0f172a 0%, #1e293b 60%, #0f766e 100%);
-    color: #ffffff;
+    color: #ffffff !important;
     border-radius: 16px;
     padding: 20px 22px;
     margin-bottom: 16px;
@@ -35,11 +52,11 @@ st.markdown("""
     font-weight: 800;
     letter-spacing: -0.5px;
     margin: 0;
-    color: #ffffff;
+    color: #ffffff !important;
 }
 .hero-sub {
     font-size: 13px;
-    color: #cbd5e1;
+    color: #e2e8f0 !important;
     margin-top: 4px;
 }
 div.stButton > button {
@@ -51,6 +68,7 @@ div.stButton > button {
     border: none;
     transition: all 0.2s ease;
     box-shadow: 0 3px 8px rgba(0,0,0,0.12);
+    opacity: 1 !important;
 }
 div.stButton > button:hover {
     transform: translateY(-1px);
@@ -58,88 +76,111 @@ div.stButton > button:hover {
 }
 div[data-testid="stButton"] button[kind="primary"] {
     background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
-    color: white;
+    color: #ffffff !important;
 }
 div[data-testid="stButton"] button[kind="secondary"] {
     background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-    color: white;
+    color: #ffffff !important;
 }
 .card-fitatu {
-    background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 100%);
+    background: #ffffff !important;
     border: 1.5px solid #6ee7b7;
     border-left: 6px solid #059669;
     border-radius: 14px;
     padding: 14px 16px;
     margin-top: 10px;
     margin-bottom: 10px;
+    color: #0f172a !important;
+    opacity: 1 !important;
     box-shadow: 0 4px 12px rgba(5, 150, 105, 0.08);
 }
 .card-huawei {
-    background: linear-gradient(180deg, #fff1f2 0%, #ffffff 100%);
+    background: #ffffff !important;
     border: 1.5px solid #fda4af;
     border-left: 6px solid #e11d48;
     border-radius: 14px;
     padding: 14px 16px;
     margin-top: 10px;
     margin-bottom: 10px;
+    color: #0f172a !important;
+    opacity: 1 !important;
     box-shadow: 0 4px 12px rgba(225, 29, 72, 0.08);
 }
 .card-garmin {
-    background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+    background: #ffffff !important;
     border: 1.5px solid #93c5fd;
     border-left: 6px solid #2563eb;
     border-radius: 14px;
     padding: 14px 16px;
     margin-top: 10px;
     margin-bottom: 10px;
+    color: #0f172a !important;
+    opacity: 1 !important;
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
 }
 .card-notte {
-    background: linear-gradient(180deg, #f5f3ff 0%, #ffffff 100%);
+    background: #ffffff !important;
     border: 1.5px solid #c4b5fd;
     border-left: 6px solid #7c3aed;
     border-radius: 14px;
     padding: 14px 16px;
     margin-top: 10px;
     margin-bottom: 10px;
+    color: #0f172a !important;
+    opacity: 1 !important;
     box-shadow: 0 4px 12px rgba(124, 58, 237, 0.08);
 }
 .badge-garmin {
-    background: linear-gradient(90deg, #dbeafe 0%, #eff6ff 100%);
-    color: #1e3a8a;
+    background: #dbeafe !important;
+    color: #1e3a8a !important;
     border-left: 5px solid #2563eb;
     border-radius: 10px;
     padding: 10px 14px;
     font-weight: 700;
     margin-bottom: 12px;
+    opacity: 1 !important;
 }
 .badge-huawei {
-    background: linear-gradient(90deg, #ffe4e6 0%, #fff1f2 100%);
-    color: #881337;
+    background: #ffe4e6 !important;
+    color: #881337 !important;
     border-left: 5px solid #e11d48;
     border-radius: 10px;
     padding: 10px 14px;
     font-weight: 700;
     margin-bottom: 12px;
+    opacity: 1 !important;
 }
 .badge-notte {
-    background: linear-gradient(90deg, #ede9fe 0%, #f5f3ff 100%);
-    color: #4c1d95;
+    background: #ede9fe !important;
+    color: #4c1d95 !important;
     border-left: 5px solid #7c3aed;
     border-radius: 10px;
     padding: 10px 14px;
     font-weight: 700;
     margin-bottom: 12px;
+    opacity: 1 !important;
+}
+.box-analisi-testo {
+    background: #ffffff !important;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 14px;
+    padding: 16px 18px;
+    margin-top: 10px;
+    margin-bottom: 14px;
+    color: #0f172a !important;
+    opacity: 1 !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
 }
 .box-post-corsa {
-    background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+    background: #dcfce7 !important;
     border: 1.5px solid #34d399;
     border-left: 6px solid #059669;
     border-radius: 14px;
     padding: 16px;
     margin-top: 12px;
     margin-bottom: 12px;
-    color: #064e3b;
+    color: #064e3b !important;
+    opacity: 1 !important;
     box-shadow: 0 4px 12px rgba(5, 150, 105, 0.1);
 }
 div[data-testid="stFormSubmitButton"] button {
@@ -150,7 +191,8 @@ div[data-testid="stFormSubmitButton"] button {
     padding: 0.7rem 1rem;
     border: none;
     background: linear-gradient(135deg, #e11d48 0%, #be123c 100%) !important;
-    color: white !important;
+    color: #ffffff !important;
+    opacity: 1 !important;
     box-shadow: 0 4px 10px rgba(225,29,72,0.28);
 }
 </style>
@@ -283,22 +325,44 @@ def _chiama_metodo_fitatu(target_obj, nomi_metodi, data_str):
     return None
 
 
-def _autentica_fitatu():
-    api = FitatuApiClient()
-    for nome_login in ("login", "authenticate", "sign_in"):
-        fn = getattr(api, nome_login, None)
-        if callable(fn):
-            for tentativo in (
-                lambda f=fn: f(FITATU_EMAIL, FITATU_PASSWORD),
-                lambda f=fn: f(email=FITATU_EMAIL, password=FITATU_PASSWORD),
-                lambda f=fn: f(username=FITATU_EMAIL, password=FITATU_PASSWORD),
-            ):
-                try:
-                    tentativo()
-                    return api
-                except TypeError:
-                    continue
-    return api
+def _crea_client_fitatu_060():
+    auth_obj = None
+    if fitatu_pkg is not None:
+        for attr_name in dir(fitatu_pkg):
+            if "auth" in attr_name.lower():
+                cls = getattr(fitatu_pkg, attr_name)
+                if callable(cls):
+                    for tentativo in (
+                        lambda c=cls: c(FITATU_EMAIL, FITATU_PASSWORD),
+                        lambda c=cls: c(email=FITATU_EMAIL, password=FITATU_PASSWORD),
+                        lambda c=cls: c(username=FITATU_EMAIL, password=FITATU_PASSWORD),
+                        lambda c=cls: c(),
+                    ):
+                        try:
+                            auth_obj = tentativo()
+                            break
+                        except TypeError:
+                            continue
+                if auth_obj is not None:
+                    break
+
+    if auth_obj is not None:
+        for nome_login in ("login", "authenticate", "sign_in"):
+            fn = getattr(auth_obj, nome_login, None)
+            if callable(fn):
+                for tentativo in (
+                    lambda f=fn: f(FITATU_EMAIL, FITATU_PASSWORD),
+                    lambda f=fn: f(email=FITATU_EMAIL, password=FITATU_PASSWORD),
+                    lambda f=fn: f(),
+                ):
+                    try:
+                        tentativo()
+                        break
+                    except TypeError:
+                        continue
+        return FitatuApiClient(auth_obj)
+
+    return FitatuApiClient(None)
 
 
 def get_fitatu_today_data():
@@ -313,7 +377,7 @@ def get_fitatu_today_data():
         "peso_fitatu_kg": None,
         "misure_fitatu": {}
     }
-    if not FITATU_LIB_DISPONIBILE:
+    if not FITATU_LIB_DISPONIBILE or FitatuApiClient is None:
         risultato["errore"] = "Libreria fitatu-api non disponibile nell'ambiente"
         return risultato
     if not FITATU_EMAIL or not FITATU_PASSWORD:
@@ -323,7 +387,7 @@ def get_fitatu_today_data():
     oggi_str = get_now_italia().date().isoformat()
 
     try:
-        api = _autentica_fitatu()
+        api = _crea_client_fitatu_060()
         planner = getattr(api, "planner", api)
         measurements = getattr(api, "measurements", api)
 
@@ -894,12 +958,12 @@ def render_led(titolo, colore, descrizione):
     luce, bordo, sfondo = mappa.get(colore.upper(), ("#9ca3af", "#4b5563", "#f9fafb"))
     box = (
         f'<div style="background:{sfondo};border:1.5px solid {bordo};border-radius:14px;'
-        f'padding:14px;display:flex;align-items:center;gap:12px;height:100%;'
+        f'padding:14px;display:flex;align-items:center;gap:12px;height:100%;opacity:1;'
         f'box-shadow:0 3px 10px rgba(0,0,0,0.06);">'
         f'<div style="width:24px;height:24px;min-width:24px;'
         f'border-radius:50%;background:{luce};box-shadow:0 0 12px {luce};">'
         f'</div><div><b style="color:#0f172a;font-size:14px;">{titolo}</b><br>'
-        f'<span style="font-size:12.5px;color:#334155;">{descrizione}</span></div></div>'
+        f'<span style="font-size:12.5px;color:#1e293b;">{descrizione}</span></div></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -915,15 +979,15 @@ def render_batteria_stress(colore, descrizione):
     )
     box = (
         f'<div style="background:{sfondo};border:1.5px solid {bordo};border-radius:14px;'
-        f'padding:14px;height:100%;box-shadow:0 3px 10px rgba(0,0,0,0.06);">'
+        f'padding:14px;height:100%;opacity:1;box-shadow:0 3px 10px rgba(0,0,0,0.06);">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
         f'<b style="color:#0f172a;font-size:14px;">Batteria Stress</b>'
-        f'<span style="font-size:12px;font-weight:800;color:{luce};">{perc_txt}</span></div>'
+        f'<span style="font-size:12px;font-weight:800;color:{bordo};">{perc_txt}</span></div>'
         f'<div style="display:flex;align-items:center;margin-bottom:8px;">'
         f'<div style="width:100%;height:20px;border:2px solid {bordo};border-radius:6px;padding:2px;background:#ffffff;">'
         f'<div style="width:{livello};height:100%;background:{luce};border-radius:3px;"></div></div>'
         f'<div style="width:4px;height:10px;background:{bordo};border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
-        f'<span style="font-size:12.5px;color:#334155;">{descrizione}</span></div>'
+        f'<span style="font-size:12.5px;color:#1e293b;">{descrizione}</span></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -979,8 +1043,8 @@ def render_tachimetro_calorie(dati_json_str):
 
     svg_html = (
         f'<div style="border:2px solid {bordo};border-radius:18px;padding:16px 14px;'
-        f'background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);'
-        f'text-align:center;box-shadow:0 8px 22px rgba(15, 23, 42, 0.09);">'
+        f'background:#ffffff;text-align:center;opacity:1;'
+        f'box-shadow:0 8px 22px rgba(15, 23, 42, 0.09);">'
         f'<div style="font-weight:800;font-size:14px;margin-bottom:6px;color:#0f172a;letter-spacing:0.2px;">'
         f'CONTACHILOMETRI CALORIE &bull; {fonte.upper()}{etichetta_corsa}{etichetta_fitatu}'
         f'</div>'
@@ -1017,7 +1081,7 @@ def render_tachimetro_calorie(dati_json_str):
         f'<circle cx="160" cy="155" r="4.5" fill="#f8fafc" />'
         f'</svg>'
         f'<div style="font-size:21px;font-weight:900;color:{colore_stato};margin-top:-2px;">'
-        f'{valore_display} kcal <span style="font-size:13px;font-weight:600;color:#475569;">({cal_attive} kcal attive)</span>'
+        f'{valore_display} kcal <span style="font-size:13px;font-weight:600;color:#334155;">({cal_attive} kcal attive)</span>'
         f'</div>'
         f'<div style="display:inline-block;background:{pill_bg};color:{colore_stato};'
         f'font-size:12.5px;font-weight:800;padding:5px 14px;border-radius:999px;margin-top:6px;">'
@@ -1204,7 +1268,7 @@ def avvia_app():
             st.markdown(
                 f'<div class="card-fitatu">'
                 f'<div style="font-weight:800;font-size:15px;color:#065f46;">🥗 FITATU (Stato Collegamento)</div>'
-                f'<div style="font-size:13px;color:#475569;margin-top:2px;">{msg_fit_err}</div>'
+                f'<div style="font-size:13px;color:#1e293b;margin-top:2px;">{msg_fit_err}</div>'
                 f'</div>',
                 unsafe_allow_html=True
             )
@@ -1220,7 +1284,7 @@ def avvia_app():
         st.markdown(
             '<div class="card-huawei">'
             '<div style="font-weight:800;font-size:15px;color:#9f1239;">🔴 1. HUAWEI WATCH FIT 4 PRO (Passi e Calorie Attive)</div>'
-            '<div style="font-size:13px;color:#475569;margin-top:2px;">Inserisci il totale calorie attive di oggi letto su Huawei Health: le unisco a Fitatu e alle eventuali corse Garmin.</div>'
+            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Inserisci il totale calorie attive di oggi letto su Huawei Health: le unisco a Fitatu e alle eventuali corse Garmin.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1394,7 +1458,7 @@ def avvia_app():
         st.markdown(
             '<div class="card-garmin">'
             '<div style="font-weight:800;font-size:15px;color:#1e40af;">🔵 3. GARMIN CONNECT (Quando Corri e Storico Corse)</div>'
-            '<div style="font-size:13px;color:#475569;margin-top:2px;">Scarica l\'ultima corsa registrata con Garmin o apri l\'archivio delle tue uscite.</div>'
+            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Scarica l\'ultima corsa registrata con Garmin o apri l\'archivio delle tue uscite.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1422,7 +1486,7 @@ def avvia_app():
         st.markdown(
             '<div class="card-notte">'
             '<div style="font-weight:800;font-size:15px;color:#5b21b6;">🌙 4. FINE GIORNATA (Prima di Andare a Letto)</div>'
-            '<div style="font-size:13px;color:#475569;margin-top:2px;">Sincronizza i pasti finali da Fitatu, chiudi il bilancio calorico di oggi e calcola il peso previsto per domattina.</div>'
+            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Sincronizza i pasti finali da Fitatu, chiudi il bilancio calorico di oggi e calcola il peso previsto per domattina.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1567,8 +1631,9 @@ def avvia_app():
                     unsafe_allow_html=True
                 )
 
-            st.markdown("")
-            st.write(testo)
+            st.markdown('<div class="box-analisi-testo">', unsafe_allow_html=True)
+            st.markdown(testo)
+            st.markdown('</div>', unsafe_allow_html=True)
 
         if st.session_state.get('salute_oggi') or st.session_state.get('runs'):
             st.markdown("---")
@@ -1586,7 +1651,9 @@ def avvia_app():
 
             if st.session_state.get('risposta_domanda'):
                 st.markdown("#### Risposta")
-                st.write(st.session_state['risposta_domanda'])
+                st.markdown('<div class="box-analisi-testo">', unsafe_allow_html=True)
+                st.markdown(st.session_state['risposta_domanda'])
+                st.markdown('</div>', unsafe_allow_html=True)
 
     except Exception as e:
         st.error(f"Errore imprevisto nell'app: {e}")
