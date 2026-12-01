@@ -94,18 +94,6 @@ div[data-testid="stButton"] button[kind="secondary"] {
     opacity: 1 !important;
     box-shadow: 0 4px 12px rgba(5, 150, 105, 0.08);
 }
-.card-huawei {
-    background: #ffffff !important;
-    border: 1.5px solid #fda4af;
-    border-left: 6px solid #e11d48;
-    border-radius: 14px;
-    padding: 14px 16px;
-    margin-top: 10px;
-    margin-bottom: 10px;
-    color: #0f172a !important;
-    opacity: 1 !important;
-    box-shadow: 0 4px 12px rgba(225, 29, 72, 0.08);
-}
 .card-garmin {
     background: #ffffff !important;
     border: 1.5px solid #93c5fd;
@@ -134,16 +122,6 @@ div[data-testid="stButton"] button[kind="secondary"] {
     background: #dbeafe !important;
     color: #1e3a8a !important;
     border-left: 5px solid #2563eb;
-    border-radius: 10px;
-    padding: 10px 14px;
-    font-weight: 700;
-    margin-bottom: 12px;
-    opacity: 1 !important;
-}
-.badge-huawei {
-    background: #ffe4e6 !important;
-    color: #881337 !important;
-    border-left: 5px solid #e11d48;
     border-radius: 10px;
     padding: 10px 14px;
     font-weight: 700;
@@ -182,18 +160,6 @@ div[data-testid="stButton"] button[kind="secondary"] {
     color: #064e3b !important;
     opacity: 1 !important;
     box-shadow: 0 4px 12px rgba(5, 150, 105, 0.1);
-}
-div[data-testid="stFormSubmitButton"] button {
-    width: 100%;
-    border-radius: 12px;
-    font-weight: 700;
-    font-size: 15px;
-    padding: 0.7rem 1rem;
-    border: none;
-    background: linear-gradient(135deg, #e11d48 0%, #be123c 100%) !important;
-    color: #ffffff !important;
-    opacity: 1 !important;
-    box-shadow: 0 4px 10px rgba(225,29,72,0.28);
 }
 </style>
 """, unsafe_allow_html=True)
@@ -283,46 +249,56 @@ now_header = get_now_italia()
 st.markdown(
     f'<div class="hero-banner">'
     f'<div class="hero-title">🏃 Il mio diario atletico</div>'
-    f'<div class="hero-sub">Bilancio calorico, Fitatu, Huawei &amp; Garmin &bull; {now_header.strftime("%d/%m/%Y")} &bull; Ore {now_header.strftime("%H:%M")}</div>'
+    f'<div class="hero-sub">Bilancio calorico, Fitatu &amp; Garmin &bull; {now_header.strftime("%d/%m/%Y")} &bull; Ore {now_header.strftime("%H:%M")}</div>'
     f'</div>',
     unsafe_allow_html=True
 )
 
 
-def _estrai_num_fitatu(obj, chiavi):
+def _estrai_num_fitatu(obj, chiavi, depth=0):
+    if obj is None or depth > 6:
+        return None
+    if isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        return None
     if isinstance(obj, dict):
         for k in chiavi:
-            if k in obj and obj[k] is not None:
-                try:
-                    return float(obj[k])
-                except Exception:
-                    pass
+            for dk, dv in obj.items():
+                if str(dk).lower() == k.lower() and dv is not None:
+                    try:
+                        return float(dv)
+                    except Exception:
+                        pass
         for v in obj.values():
-            res = _estrai_num_fitatu(v, chiavi)
+            res = _estrai_num_fitatu(v, chiavi, depth + 1)
             if res is not None:
                 return res
     elif isinstance(obj, list):
         for item in obj:
-            res = _estrai_num_fitatu(item, chiavi)
+            res = _estrai_num_fitatu(item, chiavi, depth + 1)
             if res is not None:
                 return res
+    elif hasattr(obj, "__dict__"):
+        return _estrai_num_fitatu(vars(obj), chiavi, depth + 1)
     return None
 
 
 def _chiama_metodo_fitatu(target_obj, nomi_metodi, data_str):
     if target_obj is None:
-        return None
+        return None, None
+    data_dt = datetime.fromisoformat(data_str).date()
     for nome in nomi_metodi:
         fn = getattr(target_obj, nome, None)
         if callable(fn):
-            for arg in (data_str, None):
+            for arg in (data_str, data_dt, None):
                 try:
-                    return fn(arg) if arg is not None else fn()
+                    res = fn(arg) if arg is not None else fn()
+                    if res is not None:
+                        return res, nome
                 except TypeError:
                     continue
                 except Exception:
                     break
-    return None
+    return None, None
 
 
 def _crea_client_fitatu_060():
@@ -347,7 +323,7 @@ def _crea_client_fitatu_060():
                     break
 
     if auth_obj is not None:
-        for nome_login in ("login", "authenticate", "sign_in"):
+        for nome_login in ("login", "authenticate", "sign_in", "refresh"):
             fn = getattr(auth_obj, nome_login, None)
             if callable(fn):
                 for tentativo in (
@@ -375,7 +351,8 @@ def get_fitatu_today_data():
         "grassi_g": "N/D",
         "calorie_attivita_fitatu_kcal": 0,
         "peso_fitatu_kg": None,
-        "misure_fitatu": {}
+        "misure_fitatu": {},
+        "debug_info": ""
     }
     if not FITATU_LIB_DISPONIBILE or FitatuApiClient is None:
         risultato["errore"] = "Libreria fitatu-api non disponibile nell'ambiente"
@@ -391,37 +368,35 @@ def get_fitatu_today_data():
         planner = getattr(api, "planner", api)
         measurements = getattr(api, "measurements", api)
 
-        dati_giorno = _chiama_metodo_fitatu(
-            planner,
-            ("get_day", "get_daily_summary", "get_diary", "get_meal_plan", "get_summary"),
-            oggi_str
+        metodi_giorno = (
+            "get_day", "get_meal_day", "get_daily_summary", "get_diary",
+            "get_meal_plan", "get_summary", "get_nutrients", "get_meals", "get_entries"
         )
+        dati_giorno, metodo_usato = _chiama_metodo_fitatu(planner, metodi_giorno, oggi_str)
         if dati_giorno is None and planner is not api:
-            dati_giorno = _chiama_metodo_fitatu(
-                api,
-                ("get_day", "get_daily_summary", "get_diary", "get_meal_plan", "get_summary"),
-                oggi_str
-            )
+            dati_giorno, metodo_usato = _chiama_metodo_fitatu(api, metodi_giorno, oggi_str)
 
-        peso_res = _chiama_metodo_fitatu(
-            measurements,
-            ("get_weight_history", "get_body_measurements", "get_measurement_history", "get_weight", "get_weights"),
-            oggi_str
+        metodi_peso = (
+            "get_weight_history", "get_body_measurements", "get_measurement_history",
+            "get_weight", "get_weights", "get_latest_weight"
         )
+        peso_res, _ = _chiama_metodo_fitatu(measurements, metodi_peso, oggi_str)
         if peso_res is None and measurements is not api:
-            peso_res = _chiama_metodo_fitatu(
-                api,
-                ("get_weight_history", "get_body_measurements", "get_measurement_history", "get_weight", "get_weights"),
-                oggi_str
-            )
+            peso_res, _ = _chiama_metodo_fitatu(api, metodi_peso, oggi_str)
 
         risultato["attivo"] = True
-        if dati_giorno:
-            cal_in = _estrai_num_fitatu(dati_giorno, ["kcal", "energy", "calories", "totalEnergy", "consumedCalories", "dietEnergy"])
-            carb = _estrai_num_fitatu(dati_giorno, ["carbohydrate", "carbohydrates", "carbs"])
+        if dati_giorno is not None:
+            cal_in = _estrai_num_fitatu(
+                dati_giorno,
+                ["kcal", "energy", "calories", "totalEnergy", "consumedCalories", "dietEnergy", "eaten", "value"]
+            )
+            carb = _estrai_num_fitatu(dati_giorno, ["carbohydrate", "carbohydrates", "carbs", "carb"])
             prot = _estrai_num_fitatu(dati_giorno, ["protein", "proteins"])
             fat = _estrai_num_fitatu(dati_giorno, ["fat", "fats"])
-            cal_act = _estrai_num_fitatu(dati_giorno, ["burnedCalories", "activityEnergy", "trainingEnergy", "activitiesCalories"])
+            cal_act = _estrai_num_fitatu(
+                dati_giorno,
+                ["burnedCalories", "activityEnergy", "trainingEnergy", "activitiesCalories", "burned"]
+            )
             if cal_in is not None:
                 risultato["calorie_mangiate_kcal"] = int(round(cal_in))
             if carb is not None:
@@ -432,7 +407,8 @@ def get_fitatu_today_data():
                 risultato["grassi_g"] = round(fat, 1)
             if cal_act is not None:
                 risultato["calorie_attivita_fitatu_kcal"] = int(round(cal_act))
-        if peso_res:
+
+        if peso_res is not None:
             p_val = _estrai_num_fitatu(peso_res, ["weight", "value", "mass"])
             if p_val and 40 <= p_val <= 160:
                 risultato["peso_fitatu_kg"] = round(p_val, 1)
@@ -445,6 +421,12 @@ def get_fitatu_today_data():
                     "vita_cm": round(vit_v, 1) if vit_v else None,
                     "collo_cm": round(col_v, 1) if col_v else None
                 }
+
+        if risultato["calorie_mangiate_kcal"] == 0:
+            p_pub = [m for m in dir(planner) if not m.startswith("_")]
+            anteprima = str(dati_giorno)[:180] if dati_giorno is not None else "None"
+            risultato["debug_info"] = f"metodo={metodo_usato} | planner={p_pub[:8]} | raw={anteprima}"
+
     except Exception as e:
         risultato["errore"] = str(e)
 
@@ -757,20 +739,15 @@ def get_yesterday_context(client, recent_runs=None):
 
 
 def calcola_stato_tachimetro(salute_dict, fitatu_dict=None):
-    cal_attive_garmin_hw = int(to_float_sicuro(salute_dict.get("calorie_attive"), 0))
+    cal_attive_garmin = int(to_float_sicuro(salute_dict.get("calorie_attive"), 0))
     cal_fitatu_attive = int(to_float_sicuro((fitatu_dict or {}).get("calorie_attivita_fitatu_kcal"), 0))
-    cal_attive = max(cal_attive_garmin_hw, cal_fitatu_attive) if cal_attive_garmin_hw == 0 else cal_attive_garmin_hw
+    cal_attive = max(cal_attive_garmin, cal_fitatu_attive)
 
     cal_mangiate_fitatu = int(to_float_sicuro((fitatu_dict or {}).get("calorie_mangiate_kcal"), 0))
     if cal_mangiate_fitatu >= 1650:
         partenza_kcal = cal_mangiate_fitatu
-        origine_partenza = f"Fitatu reale ({cal_mangiate_fitatu} kcal registrate)"
     else:
         partenza_kcal = PARTENZA_TACHIMETRO_DEFAULT
-        origine_partenza = (
-            f"Stima giornaliera {PARTENZA_TACHIMETRO_DEFAULT} kcal "
-            f"(Fitatu finora: {cal_mangiate_fitatu} kcal)"
-        )
 
     soglia_equilibrio = max(partenza_kcal - FABBISOGNO_CENTRO_KCAL, 1)
 
@@ -791,7 +768,6 @@ def calcola_stato_tachimetro(salute_dict, fitatu_dict=None):
         )
     return {
         "partenza_sinistra_kcal": partenza_kcal,
-        "origine_partenza": origine_partenza,
         "calorie_mangiate_fitatu_kcal": cal_mangiate_fitatu,
         "centro_fabbisogno_kcal": FABBISOGNO_CENTRO_KCAL,
         "calorie_attive_totali_kcal": cal_attive,
@@ -802,7 +778,7 @@ def calcola_stato_tachimetro(salute_dict, fitatu_dict=None):
     }
 
 
-def get_clean_run_data(client, run_summary, all_runs, salute_override=None, fonte_attiva="Garmin", giornata_conclusa=False, fitatu_override=None):
+def get_clean_run_data(client, run_summary, all_runs, salute_override=None, giornata_conclusa=False, fitatu_override=None):
     now_it = get_now_italia()
     ora_str, fascia_str = get_fascia_oraria_info(now_it)
     act_id = run_summary.get('activityId')
@@ -842,7 +818,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, font
     passi_7 = st.session_state.get('passi_7gg') or get_last_7_days_steps(client)
 
     pacchetto = {
-        "fonte_salute_attiva": fonte_attiva,
+        "fonte_salute_attiva": "Garmin + Fitatu",
         "giornata_conclusa_vado_a_letto": giornata_conclusa,
         "dati_fitatu_oggi": fitatu_oggi,
         "peso_comunicato_stamattina_kg": peso_mattina,
@@ -864,7 +840,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, font
     return json.dumps(pacchetto, ensure_ascii=False)
 
 
-def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte_attiva="Garmin", giornata_conclusa=False, fitatu_override=None):
+def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, giornata_conclusa=False, fitatu_override=None):
     now_it = get_now_italia()
     oggi_str = now_it.date().isoformat()
     ora_str, fascia_str = get_fascia_oraria_info(now_it)
@@ -879,7 +855,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte
     if corsa_di_oggi is not None:
         return get_clean_run_data(
             client, corsa_di_oggi, ultime_3_corse,
-            salute_override=salute_oggi, fonte_attiva=fonte_attiva,
+            salute_override=salute_oggi,
             giornata_conclusa=giornata_conclusa, fitatu_override=fitatu_override
         ), True
 
@@ -888,7 +864,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte
     peso_mattina = misure[0].get("peso_kg") if misure else fitatu_oggi.get("peso_fitatu_kg", "N/D")
 
     pacchetto = {
-        "fonte_salute_attiva": fonte_attiva,
+        "fonte_salute_attiva": "Garmin + Fitatu",
         "giornata_conclusa_vado_a_letto": giornata_conclusa,
         "dati_fitatu_oggi": fitatu_oggi,
         "peso_comunicato_stamattina_kg": peso_mattina,
@@ -995,12 +971,10 @@ def render_batteria_stress(colore, descrizione):
 def render_tachimetro_calorie(dati_json_str):
     cal_attive = 0
     partenza_kcal = PARTENZA_TACHIMETRO_DEFAULT
-    fonte = "Garmin"
     ha_corso = False
     cal_fitatu_in = 0
     try:
         dati = json.loads(dati_json_str) if dati_json_str else {}
-        fonte = dati.get("fonte_salute_attiva", "Garmin")
         tach = dati.get("tachimetro_calorie", {})
         cal_attive = int(to_float_sicuro(tach.get("calorie_attive_totali_kcal"), 0))
         partenza_kcal = int(to_float_sicuro(tach.get("partenza_sinistra_kcal"), PARTENZA_TACHIMETRO_DEFAULT))
@@ -1046,7 +1020,7 @@ def render_tachimetro_calorie(dati_json_str):
         f'background:#ffffff;text-align:center;opacity:1;'
         f'box-shadow:0 8px 22px rgba(15, 23, 42, 0.09);">'
         f'<div style="font-weight:800;font-size:14px;margin-bottom:6px;color:#0f172a;letter-spacing:0.2px;">'
-        f'CONTACHILOMETRI CALORIE &bull; {fonte.upper()}{etichetta_corsa}{etichetta_fitatu}'
+        f'CONTACHILOMETRI CALORIE &bull; GARMIN &amp; FITATU{etichetta_corsa}{etichetta_fitatu}'
         f'</div>'
         f'<svg viewBox="0 0 320 185" style="width:100%;max-width:350px;height:auto;display:block;margin:0 auto;">'
         f'<defs>'
@@ -1211,11 +1185,10 @@ def esegui_scarico_e_analisi_oggi():
 
     dati_oggi_json, corsa_oggi_trovata = build_today_smart_json(
         garmin, salute_oggi, passi_7gg, ultime_3_corse,
-        fonte_attiva="Garmin", giornata_conclusa=False, fitatu_override=fitatu_oggi
+        giornata_conclusa=False, fitatu_override=fitatu_oggi
     )
 
     st.session_state['fitatu_oggi'] = fitatu_oggi
-    st.session_state['fonte_attiva'] = "Garmin"
     st.session_state['giornata_conclusa'] = False
     st.session_state['salute_oggi'] = salute_oggi
     st.session_state['passi_7gg'] = passi_7gg
@@ -1254,13 +1227,16 @@ def avvia_app():
             c_g = fit_corr.get("carboidrati_g", "N/D")
             p_g = fit_corr.get("proteine_g", "N/D")
             g_g = fit_corr.get("grassi_g", "N/D")
+            dbg_html = ""
+            if cal_f == 0 and fit_corr.get("debug_info"):
+                dbg_html = f'<div style="font-size:11.5px;color:#64748b;margin-top:4px;">Diagnostica: {fit_corr["debug_info"]}</div>'
             st.markdown(
                 f'<div class="card-fitatu">'
                 f'<div style="font-weight:800;font-size:15px;color:#065f46;">🥗 FITATU COLLEGATO (Dati Alimentari di Oggi)</div>'
                 f'<div style="font-size:13px;color:#0f172a;margin-top:4px;">'
                 f'<b>Calorie registrate oggi:</b> {cal_f} kcal &bull; '
                 f'<b>Carbo:</b> {c_g}g &bull; <b>Prot:</b> {p_g}g &bull; <b>Grassi:</b> {g_g}g'
-                f'</div></div>',
+                f'</div>{dbg_html}</div>',
                 unsafe_allow_html=True
             )
         else:
@@ -1281,95 +1257,13 @@ def avvia_app():
                 except Exception as e:
                     st.error(f"Errore aggiornamento Fitatu/Garmin: {e}")
 
-        st.markdown(
-            '<div class="card-huawei">'
-            '<div style="font-weight:800;font-size:15px;color:#9f1239;">🔴 1. HUAWEI WATCH FIT 4 PRO (Passi e Calorie Attive)</div>'
-            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Inserisci il totale calorie attive di oggi letto su Huawei Health: le unisco a Fitatu e alle eventuali corse Garmin.</div>'
-            '</div>',
-            unsafe_allow_html=True
-        )
-        with st.form("form_huawei_manuale"):
-            s_corr = st.session_state.get('salute_oggi', {})
-            h_c1, h_c2 = st.columns(2)
-            with h_c1:
-                hw_calorie = st.number_input(
-                    "Calorie attive Huawei (kcal)",
-                    min_value=0,
-                    max_value=4000,
-                    value=int(to_float_sicuro(s_corr.get("calorie_attive"), 300)),
-                    step=10
-                )
-            with h_c2:
-                hw_passi = st.number_input(
-                    "Passi di oggi (facoltativo)",
-                    min_value=0,
-                    max_value=60000,
-                    value=0,
-                    step=250
-                )
-
-            usa_stress_hw = st.checkbox("Comunica anche lo stress medio Huawei di oggi", value=False)
-            hw_stress = st.number_input(
-                "Stress medio Huawei (1-99)",
-                min_value=1,
-                max_value=99,
-                value=35,
-                step=1
-            )
-
-            invia_huawei = st.form_submit_button("Aggiorna con Dati Huawei Fit 4 Pro")
-            if invia_huawei:
-                with st.spinner("Aggiorno contachilometri e analisi con dati Huawei + Fitatu..."):
-                    try:
-                        garmin = get_garmin_client()
-                        fitatu_oggi = get_fitatu_today_data()
-                        oggi_it = get_now_italia().date().isoformat()
-                        passi_7gg = st.session_state.get('passi_7gg') or get_last_7_days_steps(garmin)
-                        ultime_3_corse = st.session_state.get('ultime_3_corse') or get_recent_runs(garmin, limit=3)
-
-                        cal_corsa_garmin = 0
-                        for r in ultime_3_corse:
-                            if r.get('startTimeLocal', '').startswith(oggi_it):
-                                c_val = r.get('calories', 0)
-                                if isinstance(c_val, (int, float)):
-                                    cal_corsa_garmin = int(c_val)
-                                break
-
-                        cal_tot_attive = int(hw_calorie) + cal_corsa_garmin
-                        stress_val = int(hw_stress) if usa_stress_hw else "Non comunicato"
-                        passi_val = int(hw_passi) if hw_passi > 0 else "Non comunicati"
-
-                        salute_huawei = {
-                            "data": oggi_it,
-                            "fonte_dati": "Huawei Watch Fit 4 Pro (Manuale)",
-                            "calorie_attive": cal_tot_attive,
-                            "dettaglio_calorie": f"{int(hw_calorie)} kcal Huawei + {cal_corsa_garmin} kcal corsa Garmin",
-                            "passi_totali": passi_val,
-                            "stress_medio_giorno": stress_val
-                        }
-                        dati_oggi_json, corsa_oggi_trovata = build_today_smart_json(
-                            garmin, salute_huawei, passi_7gg, ultime_3_corse,
-                            fonte_attiva="Huawei", giornata_conclusa=False, fitatu_override=fitatu_oggi
-                        )
-                        st.session_state['fitatu_oggi'] = fitatu_oggi
-                        st.session_state['fonte_attiva'] = "Huawei"
-                        st.session_state['giornata_conclusa'] = False
-                        st.session_state['salute_oggi'] = salute_huawei
-                        st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
-                        st.session_state['dati_json_correnti'] = dati_oggi_json
-                        st.session_state['ultima_analisi'] = analyze_complete_day(dati_oggi_json)
-                        st.session_state['risposta_domanda'] = None
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Errore elaborazione dati Huawei: {e}")
-
         storico_misure = carica_misure()
         ultima_misura = storico_misure[0] if storico_misure and isinstance(storico_misure[0], dict) else {}
         peso_default = ultima_misura.get("peso_kg") or fit_corr.get("peso_fitatu_kg") or 77.0
         peso_att_label = f"{peso_default} kg"
         addome_att_label = f"{ultima_misura.get('addome_cm')} cm" if ultima_misura.get('addome_cm') else "N/D"
 
-        with st.expander(f"⚖️ 2. Peso Mattutino e Misure Corporee (Ultimo: {peso_att_label} | Addome: {addome_att_label})", expanded=False):
+        with st.expander(f"⚖️ 1. Peso Mattutino e Misure Corporee (Ultimo: {peso_att_label} | Addome: {addome_att_label})", expanded=False):
             in_peso = st.number_input(
                 "Peso di stamattina (kg)",
                 min_value=40.0,
@@ -1457,20 +1351,20 @@ def avvia_app():
 
         st.markdown(
             '<div class="card-garmin">'
-            '<div style="font-weight:800;font-size:15px;color:#1e40af;">🔵 3. GARMIN CONNECT (Quando Corri e Storico Corse)</div>'
-            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Scarica l\'ultima corsa registrata con Garmin o apri l\'archivio delle tue uscite.</div>'
+            '<div style="font-weight:800;font-size:15px;color:#1e40af;">🔵 2. GARMIN CONNECT &amp; FITATU (Dati di Oggi e Storico Corse)</div>'
+            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Aggiorna i dati giornalieri da Fitatu e Garmin oppure apri l\'archivio delle uscite.</div>'
             '</div>',
             unsafe_allow_html=True
         )
         col_btn1, col_btn2 = st.columns(2)
         with col_btn1:
-            if st.button("Scarica Corsa / Dati Garmin Oggi", type="primary"):
+            if st.button("Scarica Corsa / Dati Oggi", type="primary"):
                 with st.spinner("Scarico dati aggiornati da Garmin Connect e Fitatu..."):
                     try:
                         esegui_scarico_e_analisi_oggi()
                         st.rerun()
                     except Exception as e:
-                        st.error(f"Errore di connessione Garmin: {e}")
+                        st.error(f"Errore di connessione: {e}")
 
         with col_btn2:
             if st.button("Archivio Storico Corse Garmin", type="secondary"):
@@ -1485,7 +1379,7 @@ def avvia_app():
 
         st.markdown(
             '<div class="card-notte">'
-            '<div style="font-weight:800;font-size:15px;color:#5b21b6;">🌙 4. FINE GIORNATA (Prima di Andare a Letto)</div>'
+            '<div style="font-weight:800;font-size:15px;color:#5b21b6;">🌙 3. FINE GIORNATA (Prima di Andare a Letto)</div>'
             '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Sincronizza i pasti finali da Fitatu, chiudi il bilancio calorico di oggi e calcola il peso previsto per domattina.</div>'
             '</div>',
             unsafe_allow_html=True
@@ -1495,7 +1389,6 @@ def avvia_app():
                 try:
                     garmin = get_garmin_client()
                     fitatu_finale = get_fitatu_today_data()
-                    fonte_curr = st.session_state.get('fonte_attiva', 'Garmin')
                     s_oggi = st.session_state.get('salute_oggi')
                     if not s_oggi:
                         oggi_it = get_now_italia().date().isoformat()
@@ -1505,7 +1398,7 @@ def avvia_app():
 
                     dati_notte_json, corsa_oggi_trovata = build_today_smart_json(
                         garmin, s_oggi, passi_7gg, ultime_3_corse,
-                        fonte_attiva=fonte_curr, giornata_conclusa=True, fitatu_override=fitatu_finale
+                        giornata_conclusa=True, fitatu_override=fitatu_finale
                     )
                     st.session_state['fitatu_oggi'] = fitatu_finale
                     st.session_state['giornata_conclusa'] = True
@@ -1521,23 +1414,19 @@ def avvia_app():
             st.markdown("")
             s_oggi = st.session_state['salute_oggi']
             fit_oggi = st.session_state.get('fitatu_oggi', {})
-            fonte_curr = st.session_state.get('fonte_attiva', 'Garmin')
             now_it = get_now_italia()
             oggi_str_display = now_it.date().isoformat()
             ora_attuale_str = now_it.strftime("%H:%M")
             ha_corso = st.session_state.get('corsa_oggi_trovata', False)
             tach = calcola_stato_tachimetro(s_oggi, fit_oggi)
             riepilogo_txt = (
-                f"{'🔴' if fonte_curr == 'Huawei' else '🔵'} [{fonte_curr}] Oggi {oggi_str_display} - Ore {ora_attuale_str} -> "
+                f"🔵 Oggi {oggi_str_display} - Ore {ora_attuale_str} -> "
                 f"Fitatu: {fit_oggi.get('calorie_mangiate_kcal', 0)} kcal | "
                 f"Calorie attive: {tach['calorie_attive_totali_kcal']} kcal | "
                 f"Quadrante: {tach['valore_attuale_lancetta_kcal']} kcal (Centro: 1600) | "
                 f"Corsa oggi: {'Si (Garmin)' if ha_corso else 'No'}"
             )
-            if fonte_curr == "Huawei":
-                st.error(riepilogo_txt)
-            else:
-                st.info(riepilogo_txt)
+            st.info(riepilogo_txt)
 
         if st.session_state.get('runs'):
             st.markdown("---")
@@ -1566,11 +1455,9 @@ def avvia_app():
             if st.button("Analizza questa corsa selezionata", type="secondary"):
                 with st.spinner("Analisi della corsa e della giornata in corso..."):
                     garmin = get_garmin_client()
-                    fonte_curr = st.session_state.get('fonte_attiva', 'Garmin')
-                    salute_curr = st.session_state.get('salute_oggi') if fonte_curr == "Huawei" else None
                     dati_json = get_clean_run_data(
                         garmin, selected_run, runs,
-                        salute_override=salute_curr, fonte_attiva=fonte_curr, giornata_conclusa=False
+                        giornata_conclusa=False
                     )
                     st.session_state['dati_json_correnti'] = dati_json
                     st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
@@ -1579,17 +1466,11 @@ def avvia_app():
 
         if st.session_state.get('ultima_analisi'):
             st.markdown("---")
-            fonte_curr = st.session_state.get('fonte_attiva', 'Garmin')
             is_notte_curr = st.session_state.get('giornata_conclusa', False)
 
             if is_notte_curr:
                 st.markdown(
                     '<div class="badge-notte">🌙 GIORNATA CONCLUSA: Resoconto Finale e Previsione Peso Domattina</div>',
-                    unsafe_allow_html=True
-                )
-            elif fonte_curr == "Huawei":
-                st.markdown(
-                    '<div class="badge-huawei">🔴 Modalita attiva: Calorie Attive da Huawei Fit 4 Pro + Fitatu (+ eventuali corse Garmin)</div>',
                     unsafe_allow_html=True
                 )
             else:
