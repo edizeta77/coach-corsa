@@ -105,6 +105,7 @@ div[data-testid="stFormSubmitButton"] button {
 </style>
 """, unsafe_allow_html=True)
 
+
 def verifica_accesso():
     if st.session_state.get("autenticato"):
         return True
@@ -117,6 +118,7 @@ def verifica_accesso():
         else:
             st.error("Password errata.")
     return False
+
 
 if not verifica_accesso():
     st.stop()
@@ -132,7 +134,8 @@ except Exception as e:
 SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
 TZ_ITALIA = ZoneInfo("Europe/Rome")
-HANDICAP_CIBO_MATTINO = 1800
+PARTENZA_TACHIMETRO_KCAL = 1900
+FABBISOGNO_CENTRO_KCAL = 1600
 
 PROFILO_UTENTE = """
 - Sesso ed eta: Uomo, 49 anni
@@ -140,11 +143,17 @@ PROFILO_UTENTE = """
 - Obiettivo primario: Dimagrimento e riduzione del girovita (controllo cortisolo).
 - Obiettivo secondario: Miglioramento graduale del passo.
 - Frequenza corsa: Variabile in base al recupero fisico e allo stress.
-- Regola calorica giornaliera: Parte dal mattino con un handicap fisso di -1800 kcal (il cibo che mangera nell'arco della giornata). Il bilancio netto della giornata e dato da: (Metabolismo basale circa 1650 kcal + Calorie attive da passi e corsa) - 1800 kcal.
+- Regola calorica del contachilometri:
+  * Lo zero (partenza a sinistra) corrisponde a 1900 kcal (il carico alimentare giornaliero).
+  * Il centro del contachilometri corrisponde a 1600 kcal (il fabbisogno quotidiano di equilibrio).
+  * Man mano che brucia calorie attive (da Huawei o Garmin), queste si sottraggono dai 1900 kcal.
+  * Tra 1900 e 1600 (zona rossa) deve ancora smaltire il surplus sopra il fabbisogno.
+  * Sotto 1600 (zona verde, verso 1400-1200-1000) e in deficit calorico reale e sta dimagrendo.
 - Preferenze alimentari: Non mangia carne bianca (pollo, tacchino, coniglio).
 """
 
 st.title("Dietologo e Coach Corsa")
+
 
 def to_float_sicuro(valore, default):
     try:
@@ -154,8 +163,10 @@ def to_float_sicuro(valore, default):
     except Exception:
         return float(default)
 
+
 def get_now_italia():
     return datetime.now(TZ_ITALIA)
+
 
 def get_fascia_oraria_info(ora_dt):
     ora = ora_dt.hour
@@ -169,14 +180,6 @@ def get_fascia_oraria_info(ora_dt):
     else:
         return ora_str, "DOPO LE 20:00 -> SERATA"
 
-def calcola_calorie_da_passi_huawei(passi, corsa_oggi=None):
-    cal_passi = round(int(passi) * 0.038)
-    cal_corsa = 0
-    if isinstance(corsa_oggi, dict):
-        c_val = corsa_oggi.get("calorie_corsa", 0)
-        if isinstance(c_val, (int, float)):
-            cal_corsa = int(c_val)
-    return cal_passi + cal_corsa, cal_passi, cal_corsa
 
 @st.cache_resource
 def get_garmin_client():
@@ -193,6 +196,7 @@ def get_garmin_client():
     except Exception:
         pass
     return client
+
 
 def invia_peso_a_garmin(peso_kg, massa_grassa_perc=None):
     try:
@@ -215,6 +219,7 @@ def invia_peso_a_garmin(peso_kg, massa_grassa_perc=None):
     except Exception as e:
         return False, f"Salvato nell'app, ma errore invio a Garmin: {e}"
 
+
 def carica_misure():
     if "storico_misure_mem" in st.session_state and isinstance(st.session_state["storico_misure_mem"], list):
         return st.session_state["storico_misure_mem"]
@@ -229,6 +234,7 @@ def carica_misure():
             return []
     return []
 
+
 def calcola_massa_grassa(addome_cm, collo_cm, altezza_cm=166):
     try:
         diff = float(addome_cm) - float(collo_cm)
@@ -238,6 +244,7 @@ def calcola_massa_grassa(addome_cm, collo_cm, altezza_cm=166):
         return round(bf, 1)
     except Exception:
         return "N/D"
+
 
 def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggiorna_cm=False):
     storico = carica_misure()
@@ -252,6 +259,33 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggio
     else:
         addome_val = to_float_sicuro(precedente.get("addome_cm"), 90.0)
         vita_val = to_float_sicuro(precedente.get("vita_cm"), 86.0)
+        collo_val = to_float_sicuro(precedente.get("collo_cm"), 39.0)
+        data_cm = precedente.get("data_rilevazione_cm", precedente.get("data", oggi_it))
+
+    massa_grassa = calcola_massa_grassa(addome_val, collo_val, 166)
+    nuovo_record = {
+        "data": oggi_it,
+        "peso_kg": round(float(peso), 1),
+        "addome_cm": addome_val,
+        "vita_cm": vita_val,
+        "collo_cm": collo_val,
+        "massa_grassa_stima_perc": massa_grassa,
+        "data_rilevazione_cm": data_cm
+    }
+    storico = [m for m in storico if isinstance(m, dict) and m.get("data") != oggi_it]
+    storico.append(nuovo_record)
+    storico.sort(key=lambda x: x.get("data", ""), reverse=True)
+    st.session_state["storico_misure_mem"] = storico
+    try:
+        with open(MISURE_FILE, "w", encoding="utf-8") as f:
+            json.dump(storico, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+    bf_da_inviare = massa_grassa if aggiorna_cm else None
+    ok_garmin, msg_garmin = invia_peso_a_garmin(round(float(peso), 1), bf_da_inviare)
+    return storico, ok_garmin, msg_garmin
+
 
 def get_recent_runs(client, limit=60):
     activities = client.get_activities(0, limit)
@@ -260,6 +294,7 @@ def get_recent_runs(client, limit=60):
         if act.get('activityType', {}).get('typeKey') == 'running':
             out.append(act)
     return out
+
 
 def get_daily_wellness(client, data_str):
     dati = {"data": data_str, "fonte_dati": "Garmin Connect"}
@@ -317,6 +352,7 @@ def get_daily_wellness(client, data_str):
 
     return dati
 
+
 def get_last_7_days_steps(client):
     oggi = get_now_italia().date()
     storico = []
@@ -335,6 +371,7 @@ def get_last_7_days_steps(client):
             pass
     return storico
 
+
 def format_passo(vel_ms):
     if vel_ms and vel_ms > 0:
         min_tot = (1000 / vel_ms) / 60
@@ -342,6 +379,7 @@ def format_passo(vel_ms):
         secondi = int((min_tot - minuti) * 60)
         return f"{minuti}:{secondi:02d} min/km"
     return "N/D"
+
 
 def build_monthly_summary(all_runs):
     mesi = {}
@@ -393,6 +431,7 @@ def build_monthly_summary(all_runs):
         })
     return riepilogo_mensile
 
+
 def estrai_riepilogo_corsa_singola(run_summary):
     return {
         "nome": run_summary.get('activityName', 'Corsa'),
@@ -410,7 +449,8 @@ def estrai_riepilogo_corsa_singola(run_summary):
         "dislivello_m": round(run_summary.get('elevationGain', 0))
     }
 
-        def get_yesterday_context(client, recent_runs=None):
+
+def get_yesterday_context(client, recent_runs=None):
     ieri_str = (get_now_italia().date() - timedelta(days=1)).isoformat()
     corsa_ieri = "Nessuna corsa ieri"
     if recent_runs:
@@ -424,19 +464,27 @@ def estrai_riepilogo_corsa_singola(run_summary):
         "corsa_effettuata_ieri": corsa_ieri
     }
 
-def calcola_bilancio_calorico_netto(salute_dict):
+
+def calcola_stato_tachimetro(salute_dict):
     cal_attive = int(to_float_sicuro(salute_dict.get("calorie_attive"), 0))
-    bmr_stimato = 1650
-    dispendio_totale = bmr_stimato + cal_attive
-    bilancio_netto = dispendio_totale - HANDICAP_CIBO_MATTINO
+    valore_attuale = PARTENZA_TACHIMETRO_KCAL - cal_attive
+    deficit_reale = FABBISOGNO_CENTRO_KCAL - valore_attuale
+    if deficit_reale >= 0:
+        zona = "VERDE (Deficit attivo)"
+        dettaglio = f"Sei nella zona verde a {valore_attuale} kcal: deficit reale di {deficit_reale} kcal sotto il fabbisogno di 1600 kcal."
+    else:
+        zona = "ROSSA (Sopra fabbisogno 1600)"
+        dettaglio = f"Sei nella zona rossa a {valore_attuale} kcal: mancano {abs(deficit_reale)} kcal attive per raggiungere il centro (1600 kcal)."
     return {
-        "handicap_cibo_mattino_kcal": -HANDICAP_CIBO_MATTINO,
-        "metabolismo_basale_stimato_kcal": bmr_stimato,
-        "calorie_attive_recuperate_kcal": cal_attive,
-        "dispendio_totale_giorno_kcal": dispendio_totale,
-        "bilancio_netto_attuale_kcal": bilancio_netto,
-        "stato_bilancio": f"Deficit di {bilancio_netto} kcal (stai bruciando piu dei 1800 kcal previsti)" if bilancio_netto >= 0 else f"Mancano ancora {abs(bilancio_netto)} kcal di movimento per pareggiare l'handicap dei 1800 kcal"
+        "partenza_sinistra_kcal": PARTENZA_TACHIMETRO_KCAL,
+        "centro_fabbisogno_kcal": FABBISOGNO_CENTRO_KCAL,
+        "calorie_attive_sottratte_kcal": cal_attive,
+        "valore_attuale_lancetta_kcal": valore_attuale,
+        "deficit_calorico_reale_kcal": deficit_reale,
+        "zona_tachimetro": zona,
+        "spiegazione": dettaglio
     }
+
 
 def get_clean_run_data(client, run_summary, all_runs, salute_override=None, fonte_attiva="Garmin", giornata_conclusa=False):
     now_it = get_now_italia()
@@ -482,7 +530,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, font
         "data_odierna": now_it.date().isoformat(),
         "ora_attuale_italia": ora_str,
         "fascia_pasto_attuale": fascia_str,
-        "bilancio_handicap_1800": calcola_bilancio_calorico_netto(dati_giornata),
+        "tachimetro_calorie": calcola_stato_tachimetro(dati_giornata),
         "corsa_effettuata": estrai_riepilogo_corsa_singola(run_summary),
         "ha_corso_oggi": is_oggi,
         "parziali_km": parziali_puliti,
@@ -494,6 +542,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, font
         "storico_peso_e_misure_corporee": misure[:15]
     }
     return json.dumps(pacchetto, ensure_ascii=False)
+
 
 def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte_attiva="Garmin", giornata_conclusa=False):
     now_it = get_now_italia()
@@ -508,7 +557,10 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte
                 break
 
     if corsa_di_oggi is not None:
-        return get_clean_run_data(client, corsa_di_oggi, ultime_3_corse, salute_override=salute_oggi, fonte_attiva=fonte_attiva, giornata_conclusa=giornata_conclusa), True
+        return get_clean_run_data(
+            client, corsa_di_oggi, ultime_3_corse,
+            salute_override=salute_oggi, fonte_attiva=fonte_attiva, giornata_conclusa=giornata_conclusa
+        ), True
 
     misure = carica_misure()
     peso_mattina = misure[0].get("peso_kg") if misure else "N/D"
@@ -520,7 +572,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte
         "data_odierna": oggi_str,
         "ora_attuale_italia": ora_str,
         "fascia_pasto_attuale": fascia_str,
-        "bilancio_handicap_1800": calcola_bilancio_calorico_netto(salute_oggi),
+        "tachimetro_calorie": calcola_stato_tachimetro(salute_oggi),
         "corsa_effettuata": "Nessuna corsa registrata oggi",
         "ha_corso_oggi": False,
         "dati_giornata_analizzata": salute_oggi,
@@ -529,6 +581,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte
         "storico_peso_e_misure_corporee": misure[:15]
     }
     return json.dumps(pacchetto, ensure_ascii=False), False
+
 
 def call_gemini_with_fallback(prompt):
     client_ai = genai.Client(api_key=GEMINI_API_KEY, http_options={'timeout': 20000})
@@ -542,6 +595,7 @@ def call_gemini_with_fallback(prompt):
             ultimo_errore = str(e)
             continue
     return f"Server Google occupati. Riprova tra poco. ({ultimo_errore})"
+
 
 def render_led(titolo, colore, descrizione):
     mappa = {
@@ -559,6 +613,7 @@ def render_led(titolo, colore, descrizione):
         f'<span style="font-size:13px;">{descrizione}</span></div></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
+
 
 def render_batteria_stress(colore, descrizione):
     mappa = {
@@ -580,49 +635,97 @@ def render_batteria_stress(colore, descrizione):
     )
     st.markdown(box, unsafe_allow_html=True)
 
-def render_indicatore_calorie(dati_json_str):
+
+def render_tachimetro_calorie(dati_json_str):
     cal_attive = 0
-    passi = 0
-    ha_corso = False
     fonte = "Garmin"
-    bilancio_netto = -150
+    ha_corso = False
     try:
         dati = json.loads(dati_json_str) if dati_json_str else {}
         fonte = dati.get("fonte_salute_attiva", "Garmin")
         salute = dati.get("dati_giornata_analizzata", {})
         cal_val = salute.get("calorie_attive", 0)
-        passi_val = salute.get("passi_totali", 0)
         cal_attive = int(cal_val) if isinstance(cal_val, (int, float)) else 0
-        passi = int(passi_val) if isinstance(passi_val, (int, float)) else 0
         corsa = dati.get("corsa_effettuata", "")
         ha_corso = isinstance(corsa, dict)
-        bil = dati.get("bilancio_handicap_1800", {})
-        bilancio_netto = bil.get("bilancio_netto_attuale_kcal", (1650 + cal_attive) - 1800)
     except Exception:
         pass
 
-    target_cal = 750 if ha_corso else 450
-    perc = min(100, round((cal_attive / target_cal) * 100)) if target_cal > 0 else 0
+    valore_attuale = PARTENZA_TACHIMETRO_KCAL - cal_attive
+    deficit_reale = FABBISOGNO_CENTRO_KCAL - valore_attuale
 
-    if bilancio_netto >= 150:
-        luce, bordo = "#22c55e", "#166534"
-    elif bilancio_netto >= 0:
-        luce, bordo = "#eab308", "#854d0e"
+    if valore_attuale >= 1900:
+        angolo_deg = -90.0
+    elif valore_attuale >= 1600:
+        frazione = (1900.0 - valore_attuale) / 300.0
+        angolo_deg = -90.0 + (frazione * 90.0)
+    elif valore_attuale >= 1000:
+        frazione = (1600.0 - valore_attuale) / 600.0
+        angolo_deg = 0.0 + (frazione * 90.0)
     else:
-        luce, bordo = "#ef4444", "#991b1b"
+        angolo_deg = 90.0
 
-    segno = "+" if bilancio_netto > 0 else ""
-    box = (
-        f'<div style="border:2px solid {bordo};border-radius:10px;'
-        f'padding:12px;height:100%;">'
-        f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
-        f'<b>Handicap -1800 ({fonte})</b><span style="font-size:12px;font-weight:bold;color:{luce};">Netto: {segno}{bilancio_netto} kcal</span></div>'
-        f'<div style="width:100%;height:14px;background:#e5e7eb;'
-        f'border-radius:999px;overflow:hidden;border:1px solid {bordo};margin-bottom:8px;">'
-        f'<div style="width:{perc}%;height:100%;background:{luce};border-radius:999px;"></div></div>'
-        f'<span style="font-size:13px;">Recuperate: <b>+{cal_attive} kcal</b> ({passi:,} passi{" + corsa" if ha_corso else ""}) | Basale: +1650 kcal</span></div>'
-    )
-    st.markdown(box, unsafe_allow_html=True)
+    rad = math.radians(angolo_deg)
+    nx = round(160.0 + 92.0 * math.sin(rad), 1)
+    ny = round(155.0 - 92.0 * math.cos(rad), 1)
+
+    if deficit_reale >= 0:
+        bordo = "#166534"
+        colore_stato = "#16a34a"
+        stato_txt = f"ZONA VERDE: Deficit reale -{deficit_reale} kcal"
+    else:
+        bordo = "#991b1b"
+        colore_stato = "#dc2626"
+        stato_txt = f"ZONA ROSSA: Mancano {abs(deficit_reale)} kcal al centro (1600)"
+
+    svg_html = f"""
+    <div style="border:2px solid {bordo};border-radius:12px;padding:12px;background:#ffffff;text-align:center;">
+      <div style="font-weight:700;font-size:15px;margin-bottom:4px;">
+        Contachilometri Calorie ({fonte}{" + Corsa" if ha_corso else ""})
+      </div>
+      <svg viewBox="0 0 320 185" style="width:100%;max-width:340px;height:auto;display:block;margin:0 auto;">
+        <defs>
+          <linearGradient id="gradRossoSfumato" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#991b1b" />
+            <stop offset="50%" stop-color="#ef4444" />
+            <stop offset="100%" stop-color="#fecaca" />
+          </linearGradient>
+          <linearGradient id="gradVerdeSfumato" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#86efac" />
+            <stop offset="50%" stop-color="#22c55e" />
+            <stop offset="100%" stop-color="#15803d" />
+          </linearGradient>
+        </defs>
+
+        <path d="M 45 155 A 115 115 0 0 1 160 40" fill="none" stroke="url(#gradRossoSfumato)" stroke-width="26" stroke-linecap="butt" />
+        <path d="M 160 40 A 115 115 0 0 1 275 155" fill="none" stroke="url(#gradVerdeSfumato)" stroke-width="26" stroke-linecap="butt" />
+
+        <line x1="160" y1="24" x2="160" y2="55" stroke="#111827" stroke-width="3" />
+        <line x1="78" y1="73" x2="90" y2="85" stroke="#ffffff" stroke-width="2" />
+        <line x1="217" y1="55" x2="209" y2="70" stroke="#ffffff" stroke-width="2" />
+        <line x1="259" y1="97" x2="244" y2="106" stroke="#ffffff" stroke-width="2" />
+
+        <text x="18" y="160" font-size="12" font-weight="bold" fill="#991b1b" text-anchor="middle">1900</text>
+        <text x="58" y="60" font-size="11" font-weight="bold" fill="#dc2626" text-anchor="middle">1750</text>
+        <text x="160" y="17" font-size="13" font-weight="bold" fill="#111827" text-anchor="middle">1600</text>
+        <text x="232" y="42" font-size="11" font-weight="bold" fill="#16a34a" text-anchor="middle">1400</text>
+        <text x="283" y="92" font-size="11" font-weight="bold" fill="#15803d" text-anchor="middle">1200</text>
+        <text x="302" y="160" font-size="12" font-weight="bold" fill="#14532d" text-anchor="middle">1000</text>
+
+        <line x1="160" y1="155" x2="{nx}" y2="{ny}" stroke="#111827" stroke-width="4" stroke-linecap="round" />
+        <circle cx="160" cy="155" r="9" fill="#111827" />
+        <circle cx="160" cy="155" r="4" fill="#f9fafb" />
+      </svg>
+      <div style="font-size:18px;font-weight:800;color:{colore_stato};margin-top:-4px;">
+        {valore_attuale} kcal <span style="font-size:13px;font-weight:600;color:#4b5563;">(1900 - {cal_attive} attive)</span>
+      </div>
+      <div style="font-size:13px;font-weight:700;color:{colore_stato};margin-top:2px;">
+        {stato_txt}
+      </div>
+    </div>
+    """
+    st.markdown(svg_html, unsafe_allow_html=True)
+
 
 def estrai_led_e_testo(risposta_grezza):
     led_dim = "GIALLO"
@@ -647,6 +750,7 @@ def estrai_led_e_testo(risposta_grezza):
             righe_pulite.append(riga)
     return led_dim, led_all, term_stress, box_post_corsa, "\n".join(righe_pulite).strip()
 
+
 def analyze_complete_day(dati_json):
     try:
         dati_dict = json.loads(dati_json)
@@ -661,17 +765,17 @@ def analyze_complete_day(dati_json):
             "Usa un linguaggio semplice, diretto e concreto, senza termini tecnici.\n\n"
             f"Dati completi della giornata appena conclusa:\n{dati_json}\n\n"
             "ATTENZIONE: L'ATLETA HA APPENA PREMUTO IL PULSANTE 'GIORNATA CONCLUSA - VADO A LETTO'.\n"
-            "Devi fare il bilancio definitivo di tutta la giornata e PREVEDERE IL PESO DI DOMATTINA partendo da 'peso_comunicato_stamattina_kg' e da 'bilancio_handicap_1800'.\n"
-            "Ricorda la regola fisiologica: circa 7000 kcal di deficit = 1 kg di grasso reale (quindi es. 350 kcal di deficit = circa -0.05 kg di grasso), ma nella bilancia del mattino seguente influiscono molto i liquidi (se oggi ha corso o avuto stress alto potra avere +0.2 / +0.4 kg di ritenzione temporanea; se ha bevuto bene ed e stato rilassato vedra il calo subito).\n\n"
+            "Fai il bilancio definitivo della giornata guardando 'tachimetro_calorie' (partenza 1900 kcal - calorie attive, confronto con il centro fabbisogno 1600 kcal) e PREVEDI IL PESO DI DOMATTINA partendo da 'peso_comunicato_stamattina_kg'.\n"
+            "Ricorda che circa 7000 kcal di deficit = 1 kg di grasso reale, ma sulla bilancia del mattino seguente influiscono i liquidi (se oggi ha corso o avuto stress alto potra avere +0.2 / +0.4 kg di ritenzione temporanea; se e stato rilassato e idratato vedra il calo subito).\n\n"
             "PRIME QUATTRO RIGHE OBBLIGATORIE:\n"
             "LED_DIMAGRIMENTO: [VERDE, GIALLO o ROSSO]\n"
             "LED_ALLENAMENTO: [VERDE, GIALLO o ROSSO]\n"
             "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
             "CONSIGLIO_POST_CORSA: NESSUNO\n\n"
             "Subito dopo, scrivi l'analisi serale seguendo rigorosamente questi 4 punti:\n"
-            "1. **Resoconto Totale della Giornata Appena Conclusa:** Riassumi passi totali, calorie attive recuperate contro l'handicap iniziale di -1800 kcal, eventuale corsa di oggi e livello di stress.\n"
+            "1. **Resoconto Totale della Giornata Appena Conclusa:** Riassumi calorie attive bruciate, posizione finale sul contachilometri (partenza 1900 -> valore attuale vs centro 1600 kcal), eventuale corsa e stress (se comunicato).\n"
             "2. **Previsione Peso di Domattina (Dettagliata):** Partendo esattamente dal peso di stamattina ('peso_comunicato_stamattina_kg'), indica in kg esatti quanto pesera domattina (sia la variazione reale di grasso dovuta al bilancio calorico di oggi, sia l'oscillazione attesa sulla bilancia tra liquidi/glicogeno/stress).\n"
-            "3. **Valutazione Recupero Notturno:** Indica come preparare il riposo stanotte in base allo sforzo e allo stress di oggi.\n"
+            "3. **Valutazione Recupero Notturno:** Indica come preparare il riposo stanotte in base allo sforzo di oggi.\n"
             "4. **Piano per Domani (Corsa o Riposo):** Indica se domani conviene correre o recuperare, con passo (min/km) e battiti (bpm)."
         )
         return call_gemini_with_fallback(prompt)
@@ -682,37 +786,39 @@ def analyze_complete_day(dati_json):
         "Usa un linguaggio semplice, diretto e concreto, senza termini tecnici.\n\n"
         f"Dati completi:\n{dati_json}\n\n"
         "REGOLE OBBLIGATORIE DI ANALISI:\n"
-        "1. HANDICAP INIZIALE -1800 KCAL: L'atleta parte gia dal mattino con un handicap di -1800 kcal (il cibo che mangera nella giornata). Guarda 'bilancio_handicap_1800' per dire quanto ha gia recuperato con il metabolismo basale + passi + corsa e quante kcal mancano ancora per andare in attivo.\n"
-        "2. FOCUS SULLA GIORNATA DI OGGI IN TEMPO REALE: Analizza 'dati_giornata_analizzata' ('fonte_salute_attiva') + eventuale 'corsa_effettuata' oggi in rapporto all'ora attuale ('ora_attuale_italia').\n"
+        "1. CONTACHILOMETRI CALORIE (1900 -> 1600 -> VERDE): Guarda 'tachimetro_calorie'. Lo zero parte a 1900 kcal (zona rossa), il centro e 1600 kcal (fabbisogno quotidiano) e oltre 1600 si entra nella zona verde. Spiega esattamente a che punto e la lancetta oggi dopo aver sottratto le calorie attive dai 1900 kcal.\n"
+        "2. FOCUS SULLA GIORNATA DI OGGI IN TEMPO REALE: Analizza 'dati_giornata_analizzata' ('fonte_salute_attiva') + eventuale 'corsa_effettuata' oggi in rapporto all'ora attuale ('ora_attuale_italia'). Se lo stress e 'Non comunicato', non inventarlo.\n"
         "3. REGOLA PASTI PER FASCIA ORARIA (MOLTO IMPORTANTE):\n"
         "   - Guarda 'fascia_pasto_attuale'.\n"
-        "   - Se e PRIMA DELLE 14:30: consiglia cosa mangiare a PRANZO OGGI (con grammi/porzioni indicative) restando dentro l'handicap di 1800 kcal giornaliere e senza mai carne bianca.\n"
-        "   - Se e TRA LE 14:30 E LE 20:00: consiglia cosa mangiare a CENA STASERA restando dentro l'handicap di 1800 kcal giornaliere e senza mai carne bianca.\n"
-        "   - Se 'ha_corso_oggi' e True: compila la quarta riga iniziale CONSIGLIO_POST_CORSA con un consiglio immediato su cosa mangiare subito dopo la corsa appena fatta (rientrando nelle 1800 kcal, mai carne bianca). Se False, scrivi CONSIGLIO_POST_CORSA: NESSUNO.\n"
-        "4. RUOLO DI IERI: Usa 'contesto_giornata_precedente_ieri' per dire se ieri ha superato l'handicap o e stato sedentario e collegalo al peso di stamattina.\n\n"
+        "   - Se e PRIMA DELLE 14:30: consiglia cosa mangiare a PRANZO OGGI (con grammi/porzioni indicative) restando dentro il bilancio di 1900 kcal giornaliere e senza mai carne bianca.\n"
+        "   - Se e TRA LE 14:30 E LE 20:00: consiglia cosa mangiare a CENA STASERA restando dentro il bilancio di 1900 kcal giornaliere e senza mai carne bianca.\n"
+        "   - Se 'ha_corso_oggi' e True: compila la quarta riga iniziale CONSIGLIO_POST_CORSA con un consiglio immediato su cosa mangiare subito dopo la corsa appena fatta (mai carne bianca). Se False, scrivi CONSIGLIO_POST_CORSA: NESSUNO.\n"
+        "4. RUOLO DI IERI: Usa 'contesto_giornata_precedente_ieri' per valutare il movimento di ieri e collegarlo al peso di stamattina.\n\n"
         "PRIME QUATTRO RIGHE OBBLIGATORIE:\n"
         "LED_DIMAGRIMENTO: [VERDE, GIALLO o ROSSO]\n"
         "LED_ALLENAMENTO: [VERDE, GIALLO o ROSSO]\n"
         "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
         "CONSIGLIO_POST_CORSA: [Se ha_corso_oggi e True, scrivi qui in 2 frasi cosa mangiare subito dopo la corsa appena terminata; altrimenti scrivi NESSUNO]\n\n"
         "Subito dopo, scrivi l'analisi seguendo rigorosamente questi 4 punti:\n"
-        "1. **Come Sta Procedendo Oggi (Handicap -1800 kcal, Passi e Corsa):** Indica l'ora attuale, la fonte dati, passi, calorie recuperate contro l'handicap di -1800 kcal e eventuale corsa di oggi.\n"
-        "2. **Bilancio di Ieri, Peso Mattutino e Recupero:** Indica se ieri ha vinto l'handicap calorico o e rimasto sedentario, collega il peso di stamattina e valuta il recupero.\n"
-        "3. **Cosa Mangiare (Pranzo o Cena dentro le 1800 kcal) e Quanti Passi Mancano:** In base a 'fascia_pasto_attuale' (Pranzo se prima delle 14:30, Cena se prima delle 20:00) proponi un menu preciso senza carne bianca + quanti passi/calorie aggiungere entro sera.\n"
-        "4. **Prossima Corsa (Quando e Ritmo):** Consiglia quando fare la prossima corsa basandoti solo sul recupero fisico e sullo stress, indicando passo (min/km) e battiti (bpm)."
+        "1. **Contachilometri Calorie e Stato di Oggi:** Indica l'ora attuale, la fonte dati, le calorie attive sottratte ai 1900 kcal, la posizione attuale rispetto al centro (1600 kcal) e l'eventuale corsa di oggi.\n"
+        "2. **Bilancio di Ieri, Peso Mattutino e Recupero:** Analizza il movimento di ieri, collegalo al peso di stamattina e valuta il recupero.\n"
+        "3. **Cosa Mangiare (Pranzo o Cena) e Obiettivo Movimento:** In base a 'fascia_pasto_attuale' (Pranzo se prima delle 14:30, Cena se prima delle 20:00) proponi un menu preciso senza carne bianca + quante calorie attive bruciare per entrare o scendere nella zona verde.\n"
+        "4. **Prossima Corsa (Quando e Ritmo):** Consiglia quando fare la prossima corsa basandoti sul recupero fisico, indicando passo (min/km) e battiti (bpm)."
     )
     return call_gemini_with_fallback(prompt)
+
 
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Sei un esperto dietologo sportivo e coach di corsa.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
-        "Rispondi in modo semplice e diretto, senza termini tecnici, tenendo conto dell'handicap di -1800 kcal dal mattino, dei passi/calorie attive e del divieto di carne bianca.\n"
+        "Rispondi in modo semplice e diretto, senza termini tecnici, tenendo conto del contachilometri calorico (1900 partenza, 1600 centro fabbisogno, zona verde sotto 1600) e del divieto di carne bianca.\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
         f"Domanda dell'atleta: {domanda}"
     )
     return call_gemini_with_fallback(prompt)
+
 
 def esegui_scarico_e_analisi_oggi():
     garmin = get_garmin_client()
@@ -734,6 +840,7 @@ def esegui_scarico_e_analisi_oggi():
     st.session_state['ultima_analisi'] = analyze_complete_day(dati_oggi_json)
     st.session_state['risposta_domanda'] = None
     st.session_state['auto_caricato_oggi'] = True
+
 
 def avvia_app():
     try:
@@ -768,15 +875,26 @@ def avvia_app():
             st.caption("Compila i centimetri solo nei giorni in cui prendi le misure:")
             c_m1, c_m2, c_m3 = st.columns(3)
             with c_m1:
-                in_addome = st.number_input("Addome (cm)", min_value=50.0, max_value=160.0, value=to_float_sicuro(ultima_misura.get("addome_cm"), 90.0), step=0.5)
+                in_addome = st.number_input(
+                    "Addome (cm)", min_value=50.0, max_value=160.0,
+                    value=to_float_sicuro(ultima_misura.get("addome_cm"), 90.0), step=0.5
+                )
             with c_m2:
-                in_vita = st.number_input("Vita (cm)", min_value=50.0, max_value=160.0, value=to_float_sicuro(ultima_misura.get("vita_cm"), 86.0), step=0.5)
+                in_vita = st.number_input(
+                    "Vita (cm)", min_value=50.0, max_value=160.0,
+                    value=to_float_sicuro(ultima_misura.get("vita_cm"), 86.0), step=0.5
+                )
             with c_m3:
-                in_collo = st.number_input("Collo (cm)", min_value=25.0, max_value=60.0, value=to_float_sicuro(ultima_misura.get("collo_cm"), 39.0), step=0.5)
+                in_collo = st.number_input(
+                    "Collo (cm)", min_value=25.0, max_value=60.0,
+                    value=to_float_sicuro(ultima_misura.get("collo_cm"), 39.0), step=0.5
+                )
 
             if st.button("Salva Peso + Nuove Misure (App + Garmin)", type="primary"):
                 with st.spinner("Salvataggio misure e invio a Garmin Connect..."):
-                    storico_misure, ok_g, msg_g = salva_registrazione_corporea(in_peso, in_addome, in_vita, in_collo, aggiorna_cm=True)
+                    storico_misure, ok_g, msg_g = salva_registrazione_corporea(
+                        in_peso, in_addome, in_vita, in_collo, aggiorna_cm=True
+                    )
                     st.success("Peso e nuove misure salvati!")
                     if ok_g:
                         st.info(msg_g)
@@ -819,7 +937,10 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
-        st.markdown('<div class="box-garmin"><b>🔵 GARMIN CONNECT (Corse + Dati Giornalieri Garmin)</b></div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="box-garmin"><b>🔵 GARMIN CONNECT (Corse + Dati Giornalieri Garmin)</b></div>',
+            unsafe_allow_html=True
+        )
         col_btn1, col_btn2 = st.columns(2)
         with col_btn1:
             if st.button("Aggiorna da Garmin Oggi", type="primary"):
@@ -842,41 +963,72 @@ def avvia_app():
                         st.error(f"Errore scarico corse: {e}")
 
         st.markdown("")
-        st.markdown('<div class="box-huawei"><b>🔴 HUAWEI WATCH FIT 4 PRO (Passi e Stress Manuali)</b><br><span style="font-size:13px;">Inserisci i passi e lo stress da Huawei Health: calcolo io le calorie e le unisco alle corse Garmin.</span></div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="box-huawei"><b>🔴 HUAWEI WATCH FIT 4 PRO (Calorie Attive + Stress Facoltativo)</b><br>'
+            '<span style="font-size:13px;">Inserisci le calorie attive lette su Huawei Health: le sottraggo dai 1900 kcal e le unisco alle eventuali corse Garmin.</span></div>',
+            unsafe_allow_html=True
+        )
         with st.form("form_huawei_manuale"):
             s_corr = st.session_state.get('salute_oggi', {})
             h_c1, h_c2 = st.columns(2)
             with h_c1:
-                hw_passi = st.number_input("Passi di oggi (Huawei)", min_value=0, max_value=60000, value=int(to_float_sicuro(s_corr.get("passi_totali"), 5000)), step=250)
+                hw_calorie = st.number_input(
+                    "Calorie attive Huawei (kcal)",
+                    min_value=0,
+                    max_value=4000,
+                    value=int(to_float_sicuro(s_corr.get("calorie_attive"), 300)),
+                    step=10
+                )
             with h_c2:
-                hw_stress = st.number_input("Stress medio (1-99)", min_value=1, max_value=99, value=int(to_float_sicuro(s_corr.get("stress_medio_giorno"), 35)), step=1)
+                hw_passi = st.number_input(
+                    "Passi di oggi (facoltativo)",
+                    min_value=0,
+                    max_value=60000,
+                    value=0,
+                    step=250
+                )
+
+            usa_stress_hw = st.checkbox("Comunica anche lo stress medio Huawei di oggi", value=False)
+            hw_stress = st.number_input(
+                "Stress medio Huawei (1-99)",
+                min_value=1,
+                max_value=99,
+                value=35,
+                step=1
+            )
 
             invia_huawei = st.form_submit_button("Analizza con Dati Huawei Fit 4 Pro")
             if invia_huawei:
-                with st.spinner("Calcolo calorie dai passi Huawei + eventuali corse Garmin e preparo l'analisi..."):
+                with st.spinner("Aggiorno contachilometri con dati Huawei Fit 4 Pro + eventuali corse Garmin..."):
                     try:
                         garmin = get_garmin_client()
                         oggi_it = get_now_italia().date().isoformat()
                         passi_7gg = st.session_state.get('passi_7gg') or get_last_7_days_steps(garmin)
                         ultime_3_corse = st.session_state.get('ultime_3_corse') or get_recent_runs(garmin, limit=3)
 
-                        corsa_oggi = None
+                        cal_corsa_garmin = 0
                         for r in ultime_3_corse:
                             if r.get('startTimeLocal', '').startswith(oggi_it):
-                                corsa_oggi = estrai_riepilogo_corsa_singola(r)
+                                c_val = r.get('calories', 0)
+                                if isinstance(c_val, (int, float)):
+                                    cal_corsa_garmin = int(c_val)
                                 break
 
-                        cal_tot_attive, cal_solo_passi, cal_corsa = calcola_calorie_da_passi_huawei(hw_passi, corsa_oggi)
+                        cal_tot_attive = int(hw_calorie) + cal_corsa_garmin
+                        stress_val = int(hw_stress) if usa_stress_hw else "Non comunicato"
+                        passi_val = int(hw_passi) if hw_passi > 0 else "Non comunicati"
+
                         salute_huawei = {
                             "data": oggi_it,
                             "fonte_dati": "Huawei Watch Fit 4 Pro (Manuale)",
-                            "passi_totali": int(hw_passi),
                             "calorie_attive": cal_tot_attive,
-                            "dettaglio_calorie_huawei": f"{cal_solo_passi} kcal da passi + {cal_corsa} kcal da corsa Garmin",
-                            "stress_medio_giorno": int(hw_stress)
+                            "dettaglio_calorie": f"{int(hw_calorie)} kcal Huawei + {cal_corsa_garmin} kcal corsa Garmin",
+                            "passi_totali": passi_val,
+                            "stress_medio_giorno": stress_val
                         }
                         dati_oggi_json, corsa_oggi_trovata = build_today_smart_json(
-                            garmin, salute_huawei, passi_7gg, ultime_3_corse, fonte_attiva="Huawei", giornata_conclusa=False
+                            garmin, salute_huawei, passi_7gg, ultime_3_corse,
+                            fonte_attiva="Huawei", giornata_conclusa=False
                         )
                         st.session_state['fonte_attiva'] = "Huawei"
                         st.session_state['giornata_conclusa'] = False
@@ -885,11 +1037,15 @@ def avvia_app():
                         st.session_state['dati_json_correnti'] = dati_oggi_json
                         st.session_state['ultima_analisi'] = analyze_complete_day(dati_oggi_json)
                         st.session_state['risposta_domanda'] = None
-                        st.success(f"Analisi aggiornata! Dai {hw_passi} passi ho calcolato {cal_tot_attive} kcal attive.")
+                        st.success(f"Contachilometri aggiornato! Sottratte {cal_tot_attive} kcal attive dai 1900 kcal.")
                     except Exception as e:
                         st.error(f"Errore elaborazione dati Huawei: {e}")
 
-        st.markdown('<div class="box-notte"><b>🌙 FINE GIORNATA (Prima di Andare a Letto)</b><br><span style="font-size:13px;">Premi questo pulsante quando hai finito la giornata: analizzo tutto il bilancio finale e prevedo quanto peserai domattina.</span></div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="box-notte"><b>🌙 FINE GIORNATA (Prima di Andare a Letto)</b><br>'
+            '<span style="font-size:13px;">Premi questo pulsante quando hai finito la giornata: chiudo il contachilometri e prevedo quanto peserai domattina.</span></div>',
+            unsafe_allow_html=True
+        )
         if st.button("Giornata Conclusa: Vado a Letto (Prevedi Peso Domani)", type="secondary"):
             with st.spinner("Chiusura giornata in corso... calcolo bilancio definitivo e peso previsto per domattina..."):
                 try:
@@ -903,7 +1059,8 @@ def avvia_app():
                     ultime_3_corse = st.session_state.get('ultime_3_corse') or get_recent_runs(garmin, limit=3)
 
                     dati_notte_json, corsa_oggi_trovata = build_today_smart_json(
-                        garmin, s_oggi, passi_7gg, ultime_3_corse, fonte_attiva=fonte_curr, giornata_conclusa=True
+                        garmin, s_oggi, passi_7gg, ultime_3_corse,
+                        fonte_attiva=fonte_curr, giornata_conclusa=True
                     )
                     st.session_state['giornata_conclusa'] = True
                     st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
@@ -921,14 +1078,11 @@ def avvia_app():
             oggi_str_display = now_it.date().isoformat()
             ora_attuale_str = now_it.strftime("%H:%M")
             ha_corso = st.session_state.get('corsa_oggi_trovata', False)
-            bil_info = calcola_bilancio_calorico_netto(s_oggi)
-            netto_val = bil_info["bilancio_netto_attuale_kcal"]
-            segno_n = "+" if netto_val > 0 else ""
+            tach = calcola_stato_tachimetro(s_oggi)
             riepilogo_txt = (
                 f"{'🔴' if fonte_curr == 'Huawei' else '🔵'} [{fonte_curr}] Oggi {oggi_str_display} - Ore {ora_attuale_str} -> "
-                f"Passi: {s_oggi.get('passi_totali', 'N/D')} | "
-                f"Calorie attive: {s_oggi.get('calorie_attive', 'N/D')} kcal | "
-                f"Bilancio vs -1800 kcal: {segno_n}{netto_val} kcal | "
+                f"Calorie attive: {s_oggi.get('calorie_attive', 0)} kcal | "
+                f"Lancetta: {tach['valore_attuale_lancetta_kcal']} kcal (Centro: 1600) | "
                 f"Stress: {s_oggi.get('stress_medio_giorno', 'N/D')} | "
                 f"Corsa oggi: {'Si (Garmin)' if ha_corso else 'No'}"
             )
@@ -966,7 +1120,10 @@ def avvia_app():
                     garmin = get_garmin_client()
                     fonte_curr = st.session_state.get('fonte_attiva', 'Garmin')
                     salute_curr = st.session_state.get('salute_oggi') if fonte_curr == "Huawei" else None
-                    dati_json = get_clean_run_data(garmin, selected_run, runs, salute_override=salute_curr, fonte_attiva=fonte_curr, giornata_conclusa=False)
+                    dati_json = get_clean_run_data(
+                        garmin, selected_run, runs,
+                        salute_override=salute_curr, fonte_attiva=fonte_curr, giornata_conclusa=False
+                    )
                     st.session_state['dati_json_correnti'] = dati_json
                     st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
                     st.session_state['risposta_domanda'] = None
@@ -977,31 +1134,50 @@ def avvia_app():
             is_notte_curr = st.session_state.get('giornata_conclusa', False)
 
             if is_notte_curr:
-                st.markdown('<div class="badge-notte">🌙 GIORNATA CONCLUSA: Resoconto Finale e Previsione Peso Domattina</div>', unsafe_allow_html=True)
+                st.markdown(
+                    '<div class="badge-notte">🌙 GIORNATA CONCLUSA: Resoconto Finale e Previsione Peso Domattina</div>',
+                    unsafe_allow_html=True
+                )
             elif fonte_curr == "Huawei":
-                st.markdown('<div class="badge-huawei">🔴 Modalita attiva: Passi e Stress da Huawei Fit 4 Pro (+ eventuali corse Garmin) | Handicap mattino: -1800 kcal</div>', unsafe_allow_html=True)
+                st.markdown(
+                    '<div class="badge-huawei">🔴 Modalita attiva: Calorie Attive da Huawei Fit 4 Pro (+ eventuali corse Garmin)</div>',
+                    unsafe_allow_html=True
+                )
             else:
-                st.markdown('<div class="badge-garmin">🔵 Modalita attiva: Dati da Garmin Connect | Handicap mattino: -1800 kcal</div>', unsafe_allow_html=True)
+                st.markdown(
+                    '<div class="badge-garmin">🔵 Modalita attiva: Dati da Garmin Connect</div>',
+                    unsafe_allow_html=True
+                )
 
             led_dim, led_all, term_stress, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
             st.markdown("### Cruscotto e Analisi")
 
-            testi_dim = {"VERDE": "Assetto buono per dimagrire", "GIALLO": "Giornata in corso / nella media", "ROSSO": "Stress alto frena il dimagrimento"}
-            testi_all = {"VERDE": "Recupero / stimolo ottimo", "GIALLO": "Recupero in corso / medio", "ROSSO": "Recupero allungato / fatica"}
-            testi_stress = {"VERDE": "Carica piena: nessuno stress", "GIALLO": "A meta: stress moderato", "ROSSO": "In riserva: stress alto"}
+            render_tachimetro_calorie(st.session_state.get('dati_json_correnti', ''))
+            st.markdown("")
 
-            c1, c2 = st.columns(2)
+            testi_dim = {
+                "VERDE": "Assetto buono per dimagrire",
+                "GIALLO": "Giornata in corso / nella media",
+                "ROSSO": "Stress alto frena il dimagrimento"
+            }
+            testi_all = {
+                "VERDE": "Recupero / stimolo ottimo",
+                "GIALLO": "Recupero in corso / medio",
+                "ROSSO": "Recupero allungato / fatica"
+            }
+            testi_stress = {
+                "VERDE": "Carica piena: nessuno stress",
+                "GIALLO": "A meta / non comunicato",
+                "ROSSO": "In riserva: stress alto"
+            }
+
+            c1, c2, c3 = st.columns(3)
             with c1:
                 render_led("Dimagrimento", led_dim, testi_dim[led_dim])
             with c2:
                 render_led("Allenamento", led_all, testi_all[led_all])
-
-            st.markdown("")
-            c3, c4 = st.columns(2)
             with c3:
                 render_batteria_stress(term_stress, testi_stress[term_stress])
-            with c4:
-                render_indicatore_calorie(st.session_state.get('dati_json_correnti', ''))
 
             if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
                 st.markdown(
@@ -1015,7 +1191,7 @@ def avvia_app():
         if st.session_state.get('salute_oggi') or st.session_state.get('runs'):
             st.markdown("---")
             st.markdown("### Fai una domanda al Dietologo / Coach")
-            domanda = st.text_input("Chiedi qualsiasi cosa su peso, sonno, stress, dimagrimento o corsa:")
+            domanda = st.text_input("Chiedi qualsiasi cosa su peso, calorie, stress, dimagrimento o corsa:")
             if st.button("Invia domanda al Coach", type="primary"):
                 if domanda.strip():
                     with st.spinner("Risposta in corso..."):
@@ -1034,6 +1210,5 @@ def avvia_app():
         st.error(f"Errore imprevisto nell'app: {e}")
         st.code(traceback.format_exc())
 
-avvia_app()
 
-        
+avvia_app()
