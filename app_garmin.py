@@ -7,7 +7,6 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 from garminconnect import Garmin
 from google import genai
-from google.genai import types
 
 st.set_page_config(page_title="Il mio diario atletico", page_icon="🏃", layout="centered")
 
@@ -640,21 +639,45 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte
 
 
 def call_gemini_with_fallback(prompt):
-    client_ai = genai.Client(
-        api_key=GEMINI_API_KEY,
-        http_options=types.HttpOptions(timeout=45000)
-    )
-    modelli = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview"]
-    ultimo_errore = ""
+    client_ai = genai.Client(api_key=GEMINI_API_KEY)
+    modelli = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.0-flash",
+        "gemini-3-flash-preview"
+    ]
+    errori = []
     for nome_modello in modelli:
         try:
             response = client_ai.models.generate_content(model=nome_modello, contents=prompt)
             if response and response.text:
                 return response.text
         except Exception as e:
-            ultimo_errore = str(e)
+            errori.append(f"{nome_modello}: {e}")
             continue
-    return f"Server Google occupati. Riprova tra poco. ({ultimo_errore})"
+
+    try:
+        for m in client_ai.models.list():
+            nome_m = getattr(m, "name", "") or ""
+            metodi = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+            if (
+                "gemini" in nome_m.lower()
+                and "flash" in nome_m.lower()
+                and "tts" not in nome_m.lower()
+                and "image" not in nome_m.lower()
+            ):
+                if not metodi or "generateContent" in metodi:
+                    try:
+                        response = client_ai.models.generate_content(model=nome_m, contents=prompt)
+                        if response and response.text:
+                            return response.text
+                    except Exception as e:
+                        errori.append(f"{nome_m}: {e}")
+    except Exception as e:
+        errori.append(f"list_models: {e}")
+
+    dettaglio_err = " | ".join(errori[-2:]) if errori else "Nessuna risposta"
+    return f"Server Google occupati. Riprova tra poco. ({dettaglio_err})"
 
 
 def render_led(titolo, colore, descrizione):
@@ -918,6 +941,15 @@ def avvia_app():
                     esegui_scarico_e_analisi_oggi()
                 except Exception as e:
                     st.error(f"Errore nello scarico automatico iniziale: {e}")
+
+        if (
+            st.session_state.get('dati_json_correnti')
+            and str(st.session_state.get('ultima_analisi', '')).startswith("Server Google")
+            and not st.session_state.get('auto_retry_ai')
+        ):
+            st.session_state['auto_retry_ai'] = True
+            with st.spinner("Rigenero l'analisi..."):
+                st.session_state['ultima_analisi'] = analyze_complete_day(st.session_state['dati_json_correnti'])
 
         # 1. CONTACHILOMETRI SEMPRE IN CIMA
         render_tachimetro_calorie(st.session_state.get('dati_json_correnti', ''))
