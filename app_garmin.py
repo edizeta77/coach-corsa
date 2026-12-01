@@ -322,40 +322,64 @@ def _crea_client_fitatu_060():
     return FitatuApiClient(None)
 
 
-def _cerca_e_chiama_lettura_fitatu(api, data_str):
+def _invoca_fn_con_data(fn, data_str):
     data_dt = datetime.fromisoformat(data_str).date()
-    oggetti_da_controllare = [("api", api)]
-
-    for attr in dir(api):
-        if attr.startswith("_"):
-            continue
+    data_iso_dt = datetime.combine(data_dt, datetime.min.time())
+    argomenti = (
+        data_str,
+        data_dt,
+        data_iso_dt,
+        {"date": data_str},
+        {"day": data_str},
+        None,
+    )
+    for arg in argomenti:
         try:
-            val = getattr(api, attr)
-            if val is not None and not callable(val) and not isinstance(val, (str, int, float, bool, dict, list)):
-                oggetti_da_controllare.append((attr, val))
+            if isinstance(arg, dict):
+                res = fn(**arg)
+            elif arg is not None:
+                res = fn(arg)
+            else:
+                res = fn()
+            if res is not None and res != {} and res != []:
+                return res
+        except TypeError:
+            continue
         except Exception:
-            pass
+            break
+    return None
 
-    parole_chiave = ("day", "meal", "diet", "nutri", "diary", "food", "cal", "summary", "log", "entry", "plan")
+
+def _cerca_e_chiama_lettura_fitatu(api, data_str):
+    priorita_sub = ("summary", "diet_plan", "activities", "measurements", "habits", "water", "foods")
+    oggetti_da_controllare = []
+
+    for nome_sub in priorita_sub:
+        sub_obj = getattr(api, nome_sub, None)
+        if sub_obj is not None and not callable(sub_obj):
+            oggetti_da_controllare.append((nome_sub, sub_obj))
+
+    oggetti_da_controllare.append(("api", api))
 
     for nome_ogg, ogg in oggetti_da_controllare:
         for nome_fn in dir(ogg):
             if nome_fn.startswith("_"):
                 continue
             low = nome_fn.lower()
-            if (low.startswith("get_") or low.startswith("fetch_") or low.startswith("read_") or low.startswith("load_")) and any(k in low for k in parole_chiave):
-                fn = getattr(ogg, nome_fn, None)
-                if not callable(fn):
-                    continue
-                for arg in (data_str, data_dt, None):
-                    try:
-                        res = fn(arg) if arg is not None else fn()
-                        if res is not None and res != {} and res != []:
-                            return res, f"{nome_ogg}.{nome_fn}"
-                    except TypeError:
-                        continue
-                    except Exception:
-                        break
+            if any(low.startswith(p) for p in ("add_", "create_", "delete_", "remove_", "update_", "set_", "clear_")):
+                continue
+            fn = getattr(ogg, nome_fn, None)
+            if not callable(fn):
+                continue
+            res = _invoca_fn_con_data(fn, data_str)
+            if res is not None:
+                cal_check = _estrai_num_fitatu(
+                    res,
+                    ["kcal", "energy", "calories", "totalEnergy", "consumedCalories", "dietEnergy", "eaten", "value"]
+                )
+                if cal_check is not None or nome_ogg in ("summary", "diet_plan"):
+                    return res, f"{nome_ogg}.{nome_fn}"
+
     return None, None
 
 
@@ -414,10 +438,10 @@ def get_fitatu_today_data():
                 risultato["peso_fitatu_kg"] = round(p_val, 1)
 
         if risultato["calorie_mangiate_kcal"] == 0:
-            api_get = [m for m in dir(api) if not m.startswith("_") and m.startswith("get")]
-            sub_attr = [a for a in dir(api) if not a.startswith("_") and not callable(getattr(api, a, None))]
+            summary_obj = getattr(api, "summary", None)
+            s_metodi = [m for m in dir(summary_obj) if not m.startswith("_")] if summary_obj is not None else []
             anteprima = str(dati_giorno)[:180] if dati_giorno is not None else "None"
-            risultato["debug_info"] = f"metodo={metodo_usato} | api_get={api_get} | sub={sub_attr} | raw={anteprima}"
+            risultato["debug_info"] = f"metodo={metodo_usato} | summary={s_metodi} | raw={anteprima}"
 
     except Exception as e:
         risultato["errore"] = str(e)
