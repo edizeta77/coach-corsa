@@ -921,9 +921,68 @@ def avvia_app():
 
         # 1. CONTACHILOMETRI SEMPRE IN CIMA
         render_tachimetro_calorie(st.session_state.get('dati_json_correnti', ''))
-        st.markdown("")
 
-        # 2. SCHEDA HUAWEI WATCH FIT 4 PRO (PRIMA PER USO QUOTIDIANO)
+        # 2. CRUSCOTTO LED E ANALISI APPENA SOTTO IL CONTACHILOMETRI
+        if st.session_state.get('ultima_analisi'):
+            st.markdown("")
+            fonte_curr = st.session_state.get('fonte_attiva', 'Garmin')
+            is_notte_curr = st.session_state.get('giornata_conclusa', False)
+
+            if is_notte_curr:
+                st.markdown(
+                    '<div class="badge-notte">🌙 GIORNATA CONCLUSA: Resoconto Finale e Previsione Peso Domattina</div>',
+                    unsafe_allow_html=True
+                )
+            elif fonte_curr == "Huawei":
+                st.markdown(
+                    '<div class="badge-huawei">🔴 Modalita attiva: Calorie Attive da Huawei Fit 4 Pro (+ eventuali corse Garmin)</div>',
+                    unsafe_allow_html=True
+                )
+            else:
+                st.markdown(
+                    '<div class="badge-garmin">🔵 Modalita attiva: Dati da Garmin Connect</div>',
+                    unsafe_allow_html=True
+                )
+
+            led_dim, led_all, term_stress, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
+            st.markdown("### 📊 Cruscotto e Analisi")
+
+            testi_dim = {
+                "VERDE": "Assetto buono per dimagrire",
+                "GIALLO": "Giornata in corso / nella media",
+                "ROSSO": "Stress alto frena il dimagrimento"
+            }
+            testi_all = {
+                "VERDE": "Recupero / stimolo ottimo",
+                "GIALLO": "Recupero in corso / medio",
+                "ROSSO": "Recupero allungato / fatica"
+            }
+            testi_stress = {
+                "VERDE": "Carica piena: nessuno stress",
+                "GIALLO": "A meta / non comunicato",
+                "ROSSO": "In riserva: stress alto"
+            }
+
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                render_led("Dimagrimento", led_dim, testi_dim[led_dim])
+            with c2:
+                render_led("Allenamento", led_all, testi_all[led_all])
+            with c3:
+                render_batteria_stress(term_stress, testi_stress[term_stress])
+
+            if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
+                st.markdown(
+                    f'<div class="box-post-corsa"><b>🥗 Cosa Mangiare Subito Dopo la Corsa di Oggi:</b><br>{box_post_corsa}</div>',
+                    unsafe_allow_html=True
+                )
+
+            st.markdown("")
+            st.write(testo)
+
+        st.markdown("---")
+
+        # 3. SCHEDA HUAWEI WATCH FIT 4 PRO (PRIMA PER USO QUOTIDIANO)
         st.markdown(
             '<div class="card-huawei">'
             '<div style="font-weight:800;font-size:15px;color:#9f1239;">🔴 HUAWEI WATCH FIT 4 PRO (Uso Quotidiano)</div>'
@@ -1004,7 +1063,7 @@ def avvia_app():
                     except Exception as e:
                         st.error(f"Errore elaborazione dati Huawei: {e}")
 
-        # 3. SCHEDA GARMIN CONNECT (SECONDA, PER QUANDO CORRI)
+        # 4. SCHEDA GARMIN CONNECT (SECONDA, PER QUANDO CORRI)
         st.markdown(
             '<div class="card-garmin">'
             '<div style="font-weight:800;font-size:15px;color:#1e40af;">🔵 GARMIN CONNECT (Quando Corri e Storico Corse)</div>'
@@ -1033,7 +1092,7 @@ def avvia_app():
                     except Exception as e:
                         st.error(f"Errore scarico corse: {e}")
 
-        # 4. FINE GIORNATA / PREVISIONE PESO DOMATTINA
+        # 5. FINE GIORNATA / PREVISIONE PESO DOMATTINA
         st.markdown(
             '<div class="card-notte">'
             '<div style="font-weight:800;font-size:15px;color:#5b21b6;">🌙 FINE GIORNATA (Prima di Andare a Letto)</div>'
@@ -1068,7 +1127,7 @@ def avvia_app():
 
         st.markdown("")
 
-        # 5. PESO E MISURE CORPOREE
+        # 6. PESO E MISURE CORPOREE
         storico_misure = carica_misure()
         ultima_misura = storico_misure[0] if storico_misure and isinstance(storico_misure[0], dict) else {}
 
@@ -1155,7 +1214,7 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
-        # 6. BARRA RIEPILOGO RAPIDO
+        # 7. BARRA RIEPILOGO RAPIDO
         if st.session_state.get('salute_oggi'):
             s_oggi = st.session_state['salute_oggi']
             fonte_curr = st.session_state.get('fonte_attiva', 'Garmin')
@@ -1176,7 +1235,7 @@ def avvia_app():
             else:
                 st.info(riepilogo_txt)
 
-        # 7. ARCHIVIO CORSE GARMIN
+        # 8. ARCHIVIO CORSE GARMIN
         if st.session_state.get('runs'):
             st.markdown("---")
             st.markdown("### 🏃 Archivio Corse Garmin")
@@ -1214,64 +1273,6 @@ def avvia_app():
                     st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
                     st.session_state['risposta_domanda'] = None
                     st.rerun()
-
-        # 8. CRUSCOTTO LED E ANALISI
-        if st.session_state.get('ultima_analisi'):
-            st.markdown("---")
-            fonte_curr = st.session_state.get('fonte_attiva', 'Garmin')
-            is_notte_curr = st.session_state.get('giornata_conclusa', False)
-
-            if is_notte_curr:
-                st.markdown(
-                    '<div class="badge-notte">🌙 GIORNATA CONCLUSA: Resoconto Finale e Previsione Peso Domattina</div>',
-                    unsafe_allow_html=True
-                )
-            elif fonte_curr == "Huawei":
-                st.markdown(
-                    '<div class="badge-huawei">🔴 Modalita attiva: Calorie Attive da Huawei Fit 4 Pro (+ eventuali corse Garmin)</div>',
-                    unsafe_allow_html=True
-                )
-            else:
-                st.markdown(
-                    '<div class="badge-garmin">🔵 Modalita attiva: Dati da Garmin Connect</div>',
-                    unsafe_allow_html=True
-                )
-
-            led_dim, led_all, term_stress, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
-            st.markdown("### 📊 Cruscotto e Analisi")
-
-            testi_dim = {
-                "VERDE": "Assetto buono per dimagrire",
-                "GIALLO": "Giornata in corso / nella media",
-                "ROSSO": "Stress alto frena il dimagrimento"
-            }
-            testi_all = {
-                "VERDE": "Recupero / stimolo ottimo",
-                "GIALLO": "Recupero in corso / medio",
-                "ROSSO": "Recupero allungato / fatica"
-            }
-            testi_stress = {
-                "VERDE": "Carica piena: nessuno stress",
-                "GIALLO": "A meta / non comunicato",
-                "ROSSO": "In riserva: stress alto"
-            }
-
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                render_led("Dimagrimento", led_dim, testi_dim[led_dim])
-            with c2:
-                render_led("Allenamento", led_all, testi_all[led_all])
-            with c3:
-                render_batteria_stress(term_stress, testi_stress[term_stress])
-
-            if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
-                st.markdown(
-                    f'<div class="box-post-corsa"><b>🥗 Cosa Mangiare Subito Dopo la Corsa di Oggi:</b><br>{box_post_corsa}</div>',
-                    unsafe_allow_html=True
-                )
-
-            st.markdown("")
-            st.write(testo)
 
         # 9. DOMANDE FOLLOW-UP
         if st.session_state.get('salute_oggi') or st.session_state.get('runs'):
