@@ -13,7 +13,7 @@ st.set_page_config(page_title="Il mio diario atletico", page_icon="🏃", layout
 st.markdown("""
 <style>
 .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
-    background-color: #f4f6f8 !important;
+    background-color: #f8fafc !important;
     color: #0f172a !important;
     opacity: 1 !important;
 }
@@ -36,19 +36,19 @@ st.markdown("""
 .stAlert,
 .stAlert > div,
 .stAlert p {
-    background-color: #e9eef3 !important;
+    background-color: #f1f5f9 !important;
     color: #0f172a !important;
-    border-color: #94a3b8 !important;
+    border-color: #cbd5e1 !important;
     opacity: 1 !important;
 }
 .hero-banner {
-    background-color: #1e293b !important;
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
     color: #ffffff !important;
-    border-radius: 10px;
-    padding: 16px 18px;
-    margin-bottom: 14px;
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
     border: 1px solid #334155;
-    border-left: 5px solid #38bdf8;
+    border-left: 5px solid #14b8a6;
 }
 .hero-title {
     font-size: 22px;
@@ -58,72 +58,104 @@ st.markdown("""
 }
 .hero-sub {
     font-size: 13px;
-    color: #e2e8f0 !important;
+    color: #cbd5e1 !important;
     margin-top: 4px;
 }
-div.stButton > button,
-div.stButton > button *,
-div[data-testid="stFormSubmitButton"] > button,
-div[data-testid="stFormSubmitButton"] > button * {
-    color: #1e3a8a !important;
-    background-color: #dbeafe !important;
-    border: 1.5px solid #2563eb !important;
-    opacity: 1 !important;
-}
-div[data-testid="stButton"] button[kind="secondary"],
-div[data-testid="stButton"] button[kind="secondary"] *,
-div.stButton > button[kind="secondary"],
-div.stButton > button[kind="secondary"] * {
-    color: #0f172a !important;
-    background-color: #ffffff !important;
-    border: 1.5px solid #64748b !important;
-    opacity: 1 !important;
-}
+
+/* Pulsanti principali (teatro/smeraldo professionale, testo bianco, senza rettangoli interni) */
 div.stButton > button,
 div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
-    border-radius: 8px;
-    font-weight: 700;
-    font-size: 14px;
-    padding: 0.65rem 1rem;
-}
-.card-box {
-    background-color: #ffffff !important;
-    border: 1px solid #cbd5e1;
-    border-left: 4px solid #0284c7;
     border-radius: 10px;
-    padding: 14px 16px;
-    margin-top: 10px;
-    margin-bottom: 10px;
-    color: #0f172a !important;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 0.65rem 1.1rem;
+    background-color: #0f766e !important;
+    color: #ffffff !important;
+    border: 1px solid #0d5e58 !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    transition: background-color 0.15s ease, transform 0.1s ease;
     opacity: 1 !important;
 }
-.badge-info {
-    background-color: #e9eef3 !important;
+div.stButton > button:hover,
+div[data-testid="stFormSubmitButton"] > button:hover {
+    background-color: #115e59 !important;
+    border-color: #0f4c48 !important;
+}
+div.stButton > button *,
+div[data-testid="stFormSubmitButton"] > button * {
+    border: none !important;
+    background: transparent !important;
+    color: inherit !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+/* Pulsanti secondari (ardesia chiaro, testo scuro, senza rettangoli interni) */
+div[data-testid="stButton"] button[kind="secondary"],
+div.stButton > button[kind="secondary"] {
+    background-color: #e2e8f0 !important;
     color: #0f172a !important;
-    border: 1px solid #94a3b8;
-    border-left: 4px solid #0284c7;
-    border-radius: 8px;
+    border: 1px solid #cbd5e1 !important;
+}
+div[data-testid="stButton"] button[kind="secondary"]:hover,
+div.stButton > button[kind="secondary"]:hover {
+    background-color: #cbd5e1 !important;
+    border-color: #94a3b8 !important;
+}
+div[data-testid="stButton"] button[kind="secondary"] *,
+div.stButton > button[kind="secondary"] * {
+    border: none !important;
+    background: transparent !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+.card-box {
+    background-color: #ffffff !important;
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid #0f766e;
+    border-radius: 12px;
+    padding: 14px 16px;
+    margin-top: 12px;
+    margin-bottom: 10px;
+    color: #0f172a !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    opacity: 1 !important;
+}
+.card-box-slate {
+    border-left-color: #475569;
+}
+.badge-info {
+    background-color: #f1f5f9 !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #0f766e;
+    border-radius: 10px;
     padding: 10px 14px;
-    font-weight: 600;
+    font-weight: 500;
+    font-size: 13.5px;
+    margin-top: 8px;
     margin-bottom: 12px;
     opacity: 1 !important;
 }
 .box-analisi-testo {
     background-color: #ffffff !important;
-    border: 1px solid #cbd5e1;
-    border-radius: 10px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
     padding: 16px 18px;
     margin-top: 10px;
     margin-bottom: 14px;
     color: #0f172a !important;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     opacity: 1 !important;
 }
 .box-post-corsa {
-    background-color: #f1f5f9 !important;
-    border: 1px solid #94a3b8;
-    border-left: 4px solid #3f6212;
-    border-radius: 10px;
+    background-color: #f0fdfa !important;
+    border: 1px solid #99f6e4;
+    border-left: 4px solid #0f766e;
+    border-radius: 12px;
     padding: 14px 16px;
     margin-top: 12px;
     margin-bottom: 12px;
@@ -735,33 +767,33 @@ def call_gemini_with_fallback(prompt):
 
 def render_led(titolo, colore, descrizione):
     mappa = {
-        "VERDE": ("#3f6212", "#a3e635", "#ffffff"),
-        "GIALLO": ("#854d0e", "#facc15", "#ffffff"),
-        "ROSSO": ("#991b1b", "#f87171", "#ffffff")
+        "VERDE": ("#0f766e", "#99f6e4", "#ffffff"),
+        "GIALLO": ("#b45309", "#fde68a", "#ffffff"),
+        "ROSSO": ("#b91c1c", "#fecaca", "#ffffff")
     }
     luce, bordo, sfondo = mappa.get(colore.upper(), ("#475569", "#cbd5e1", "#ffffff"))
     box = (
-        f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:10px;'
+        f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:12px;'
         f'padding:14px;display:flex;align-items:center;gap:12px;height:100%;opacity:1;">'
         f'<div style="width:16px;height:16px;min-width:16px;'
         f'border-radius:50%;background-color:{luce};">'
         f'</div><div><b style="color:#0f172a;font-size:14px;">{titolo}</b><br>'
-        f'<span style="font-size:12.5px;color:#1e293b;">{descrizione}</span></div></div>'
+        f'<span style="font-size:12.5px;color:#334155;">{descrizione}</span></div></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
 
 def render_batteria_stress(colore, descrizione):
     mappa = {
-        "VERDE": ("#3f6212", "#a3e635", "#ffffff", "100%", "100%"),
-        "GIALLO": ("#854d0e", "#facc15", "#ffffff", "55%", "55%"),
-        "ROSSO": ("#991b1b", "#f87171", "#ffffff", "20%", "20%")
+        "VERDE": ("#0f766e", "#99f6e4", "#ffffff", "100%", "100%"),
+        "GIALLO": ("#b45309", "#fde68a", "#ffffff", "55%", "55%"),
+        "ROSSO": ("#b91c1c", "#fecaca", "#ffffff", "20%", "20%")
     }
     luce, bordo, sfondo, livello, perc_txt = mappa.get(
         colore.upper(), ("#475569", "#cbd5e1", "#ffffff", "55%", "55%")
     )
     box = (
-        f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:10px;'
+        f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:12px;'
         f'padding:14px;height:100%;opacity:1;">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
         f'<b style="color:#0f172a;font-size:14px;">Batteria Stress</b>'
@@ -770,7 +802,7 @@ def render_batteria_stress(colore, descrizione):
         f'<div style="width:100%;height:18px;border:1.5px solid #475569;border-radius:5px;padding:2px;background-color:#f8fafc;">'
         f'<div style="width:{livello};height:100%;background-color:{luce};border-radius:2px;"></div></div>'
         f'<div style="width:4px;height:8px;background-color:#475569;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
-        f'<span style="font-size:12.5px;color:#1e293b;">{descrizione}</span></div>'
+        f'<span style="font-size:12.5px;color:#334155;">{descrizione}</span></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -914,44 +946,11 @@ def avvia_app():
         passi_hw_default = int(huawei_oggi.get("passi_huawei") or 0)
         stress_hw_default = int(huawei_oggi.get("stress_huawei") or 30)
 
+        # 1. PESO SU GARMIN CONNECT
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Huawei — Inserimento Manuale Passi e Stress</div>'
-            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Inserisci a mano i passi quotidiani e il livello di stress rilevati su Huawei.</div>'
-            '</div>',
-            unsafe_allow_html=True
-        )
-        with st.form("form_huawei_manuale", clear_on_submit=False):
-            c_hw1, c_hw2 = st.columns(2)
-            with c_hw1:
-                in_passi_huawei = st.number_input(
-                    "Passi quotidiani Huawei",
-                    min_value=0,
-                    max_value=100000,
-                    value=passi_hw_default,
-                    step=100,
-                    key="input_passi_huawei_manuale"
-                )
-            with c_hw2:
-                in_stress_huawei = st.number_input(
-                    "Stress Huawei (1-100)",
-                    min_value=1,
-                    max_value=100,
-                    value=stress_hw_default,
-                    step=1,
-                    key="input_stress_huawei_manuale"
-                )
-            salva_hw = st.form_submit_button("Salva Passi e Stress Huawei", type="primary")
-        if salva_hw:
-            with st.spinner("Salvataggio dati Huawei e aggiornamento analisi..."):
-                salva_dati_huawei(in_passi_huawei, in_stress_huawei)
-                aggiorna_analisi_con_dati_locali()
-                st.success(f"Salvati dati Huawei: {int(in_passi_huawei)} passi • Stress {int(in_stress_huawei)}.")
-
-        st.markdown(
-            '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Peso da segnare su Garmin Connect</div>'
-            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Inserisci il peso di oggi e invialo direttamente a Garmin Connect.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">1. Peso su Garmin Connect</div>'
+            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci il peso di oggi e invialo direttamente a Garmin Connect.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1062,10 +1061,46 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
+        # 2. SCHERMATA HUAWEI (PASSI QUOTIDIANI E STRESS)
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Garmin Connect — Dati di Oggi e Storico Corse</div>'
-            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Aggiorna i dati giornalieri da Garmin oppure apri l\'archivio delle uscite.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">2. Huawei — Passi Quotidiani e Stress</div>'
+            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci manualmente i passi quotidiani e il valore di stress di Huawei.</div>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+        with st.form("form_huawei_manuale", clear_on_submit=False):
+            c_hw1, c_hw2 = st.columns(2)
+            with c_hw1:
+                in_passi_huawei = st.number_input(
+                    "Passi quotidiani Huawei",
+                    min_value=0,
+                    max_value=100000,
+                    value=passi_hw_default,
+                    step=100,
+                    key="input_passi_huawei_manuale"
+                )
+            with c_hw2:
+                in_stress_huawei = st.number_input(
+                    "Stress Huawei (1-100)",
+                    min_value=1,
+                    max_value=100,
+                    value=stress_hw_default,
+                    step=1,
+                    key="input_stress_huawei_manuale"
+                )
+            salva_hw = st.form_submit_button("Salva Passi e Stress Huawei", type="primary")
+        if salva_hw:
+            with st.spinner("Salvataggio dati Huawei e aggiornamento analisi..."):
+                salva_dati_huawei(in_passi_huawei, in_stress_huawei)
+                aggiorna_analisi_con_dati_locali()
+                st.success(f"Salvati dati Huawei: {int(in_passi_huawei)} passi • Stress {int(in_stress_huawei)}.")
+
+        # 3. SCHERMATA GARMIN CONNECT
+        st.markdown(
+            '<div class="card-box">'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">3. Garmin Connect — Dati di Oggi e Storico Corse</div>'
+            '<div style="font-size:13px;color:#334155;margin-top:2px;">Aggiorna i dati giornalieri da Garmin oppure apri l\'archivio delle uscite.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1089,37 +1124,6 @@ def avvia_app():
                         st.success(f"Trovate {len(runs_scaricate)} corse recenti.")
                     except Exception as e:
                         st.error(f"Errore scarico corse: {e}")
-
-        st.markdown(
-            '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Fine Giornata</div>'
-            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Chiudi la giornata con i dati Garmin e calcola il peso previsto per domattina.</div>'
-            '</div>',
-            unsafe_allow_html=True
-        )
-        if st.button("Giornata Conclusa: Vado a Letto (Prevedi Peso Domani)", type="secondary"):
-            with st.spinner("Chiudo la giornata e calcolo il peso previsto per domattina..."):
-                try:
-                    garmin = get_garmin_client()
-                    s_oggi = st.session_state.get('salute_oggi')
-                    if not s_oggi:
-                        oggi_it = get_now_italia().date().isoformat()
-                        s_oggi = get_daily_wellness(garmin, oggi_it)
-                    passi_7gg = st.session_state.get('passi_7gg') or get_last_7_days_steps(garmin)
-                    ultime_3_corse = st.session_state.get('ultime_3_corse') or get_recent_runs(garmin, limit=3)
-
-                    dati_notte_json, corsa_oggi_trovata = build_today_smart_json(
-                        garmin, s_oggi, passi_7gg, ultime_3_corse,
-                        giornata_conclusa=True
-                    )
-                    st.session_state['giornata_conclusa'] = True
-                    st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
-                    st.session_state['dati_json_correnti'] = dati_notte_json
-                    st.session_state['ultima_analisi'] = analyze_complete_day(dati_notte_json)
-                    st.session_state['risposta_domanda'] = None
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"Errore nella chiusura serale: {e}")
 
         if st.session_state.get('salute_oggi'):
             s_oggi = st.session_state['salute_oggi']
@@ -1180,6 +1184,39 @@ def avvia_app():
                     st.session_state['risposta_domanda'] = None
                     st.rerun()
 
+        # 4. CHIUSURA DELLA GIORNATA
+        st.markdown(
+            '<div class="card-box card-box-slate">'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">4. Chiusura della Giornata</div>'
+            '<div style="font-size:13px;color:#334155;margin-top:2px;">Chiudi la giornata con i dati raccolti e calcola il peso previsto per domattina.</div>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+        if st.button("Giornata Conclusa: Vado a Letto (Prevedi Peso Domani)", type="secondary"):
+            with st.spinner("Chiudo la giornata e calcolo il peso previsto per domattina..."):
+                try:
+                    garmin = get_garmin_client()
+                    s_oggi = st.session_state.get('salute_oggi')
+                    if not s_oggi:
+                        oggi_it = get_now_italia().date().isoformat()
+                        s_oggi = get_daily_wellness(garmin, oggi_it)
+                    passi_7gg = st.session_state.get('passi_7gg') or get_last_7_days_steps(garmin)
+                    ultime_3_corse = st.session_state.get('ultime_3_corse') or get_recent_runs(garmin, limit=3)
+
+                    dati_notte_json, corsa_oggi_trovata = build_today_smart_json(
+                        garmin, s_oggi, passi_7gg, ultime_3_corse,
+                        giornata_conclusa=True
+                    )
+                    st.session_state['giornata_conclusa'] = True
+                    st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
+                    st.session_state['dati_json_correnti'] = dati_notte_json
+                    st.session_state['ultima_analisi'] = analyze_complete_day(dati_notte_json)
+                    st.session_state['risposta_domanda'] = None
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Errore nella chiusura serale: {e}")
+
+        # 5. INDICATORI (DIMAGRIMENTO, ALLENAMENTO, BATTERIA STRESS) E ANALISI
         if st.session_state.get('ultima_analisi'):
             st.markdown("---")
             is_notte_curr = st.session_state.get('giornata_conclusa', False)
@@ -1191,12 +1228,11 @@ def avvia_app():
                 )
             else:
                 st.markdown(
-                    '<div class="badge-info">Modalita attiva: Garmin Connect + Huawei Manuale</div>',
+                    '<div class="badge-info">5. Indicatori e Analisi del Dietologo Sportivo &amp; Coach</div>',
                     unsafe_allow_html=True
                 )
 
             led_dim, led_all, term_stress, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
-            st.markdown("### Cruscotto e Analisi del Dietologo Sportivo & Coach")
 
             testi_dim = {
                 "VERDE": "Assetto buono per dimagrire",
