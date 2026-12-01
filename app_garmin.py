@@ -43,7 +43,7 @@ st.markdown("""
 }
 .hero-banner {
     background-color: #27303f !important;
-    color: #f8fafc !important;
+    color: #ffffff !important;
     border-radius: 10px;
     padding: 16px 18px;
     margin-bottom: 14px;
@@ -54,12 +54,28 @@ st.markdown("""
     font-size: 22px;
     font-weight: 700;
     margin: 0;
-    color: #f8fafc !important;
+    color: #ffffff !important;
 }
 .hero-sub {
     font-size: 13px;
-    color: #e2e8f0 !important;
+    color: #f1f5f9 !important;
     margin-top: 4px;
+}
+div.stButton > button,
+div.stButton > button * {
+    color: #ffffff !important;
+    background-color: #27303f !important;
+    border: 1px solid #111827 !important;
+    opacity: 1 !important;
+}
+div[data-testid="stButton"] button[kind="secondary"],
+div[data-testid="stButton"] button[kind="secondary"] *,
+div.stButton > button[kind="secondary"],
+div.stButton > button[kind="secondary"] * {
+    color: #111827 !important;
+    background-color: #e2e8f0 !important;
+    border: 1px solid #475569 !important;
+    opacity: 1 !important;
 }
 div.stButton > button {
     width: 100%;
@@ -67,18 +83,6 @@ div.stButton > button {
     font-weight: 600;
     font-size: 14px;
     padding: 0.65rem 1rem;
-    border: 1px solid #94a3b8;
-    opacity: 1 !important;
-}
-div[data-testid="stButton"] button[kind="primary"] {
-    background-color: #334155 !important;
-    border-color: #1e293b !important;
-    color: #f8fafc !important;
-}
-div[data-testid="stButton"] button[kind="secondary"] {
-    background-color: #ffffff !important;
-    border-color: #94a3b8 !important;
-    color: #111827 !important;
 }
 .card-box {
     background-color: #ffffff !important;
