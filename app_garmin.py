@@ -281,7 +281,6 @@ def _estrai_num_fitatu(obj, chiavi, depth=0):
 
 
 def _somma_pasti_fitatu(obj, depth=0):
-    """Somma calorie e macro da strutture di pasti/alimenti evitando voci di catalogo senza contesto giornaliero."""
     if obj is None or depth > 6:
         return None, None, None, None
 
@@ -518,6 +517,7 @@ def _cerca_e_chiama_lettura_fitatu(api, data_str):
 
     parole_escluse = (
         "search", "find", "lookup", "catalog", "recipe",
+        "auth", "token", "session", "locale", "cluster", "config",
         "add_", "create_", "delete_", "remove_", "update_", "set_", "clear_"
     )
 
@@ -615,7 +615,8 @@ def get_fitatu_today_data():
                 risultato["peso_fitatu_kg"] = round(p_val, 1)
 
             chiavi_raw = list(dati_giorno.keys()) if isinstance(dati_giorno, dict) else type(dati_giorno).__name__
-            risultato["debug_info"] = f"metodo={metodo_usato} | chiavi={chiavi_raw} | raw={str(dati_giorno)[:240]}"
+            metodi_disp = ", ".join(_elenca_metodi_fitatu(api)[:25])
+            risultato["debug_info"] = f"metodo={metodo_usato} | chiavi={chiavi_raw} | metodi=[{metodi_disp}] | raw={str(dati_giorno)[:200]}"
         else:
             metodi_disp = ", ".join(_elenca_metodi_fitatu(api)[:25])
             risultato["debug_info"] = f"metodo=None | metodi_client=[{metodi_disp}]"
