@@ -282,25 +282,6 @@ def _estrai_num_fitatu(obj, chiavi, depth=0):
     return None
 
 
-def _chiama_metodo_fitatu(target_obj, nomi_metodi, data_str):
-    if target_obj is None:
-        return None, None
-    data_dt = datetime.fromisoformat(data_str).date()
-    for nome in nomi_metodi:
-        fn = getattr(target_obj, nome, None)
-        if callable(fn):
-            for arg in (data_str, data_dt, None):
-                try:
-                    res = fn(arg) if arg is not None else fn()
-                    if res is not None:
-                        return res, nome
-                except TypeError:
-                    continue
-                except Exception:
-                    break
-    return None, None
-
-
 def _crea_client_fitatu_060():
     auth_obj = None
     if fitatu_pkg is not None:
@@ -341,6 +322,43 @@ def _crea_client_fitatu_060():
     return FitatuApiClient(None)
 
 
+def _cerca_e_chiama_lettura_fitatu(api, data_str):
+    data_dt = datetime.fromisoformat(data_str).date()
+    oggetti_da_controllare = [("api", api)]
+
+    for attr in dir(api):
+        if attr.startswith("_"):
+            continue
+        try:
+            val = getattr(api, attr)
+            if val is not None and not callable(val) and not isinstance(val, (str, int, float, bool, dict, list)):
+                oggetti_da_controllare.append((attr, val))
+        except Exception:
+            pass
+
+    parole_chiave = ("day", "meal", "diet", "nutri", "diary", "food", "cal", "summary", "log", "entry", "plan")
+
+    for nome_ogg, ogg in oggetti_da_controllare:
+        for nome_fn in dir(ogg):
+            if nome_fn.startswith("_"):
+                continue
+            low = nome_fn.lower()
+            if (low.startswith("get_") or low.startswith("fetch_") or low.startswith("read_") or low.startswith("load_")) and any(k in low for k in parole_chiave):
+                fn = getattr(ogg, nome_fn, None)
+                if not callable(fn):
+                    continue
+                for arg in (data_str, data_dt, None):
+                    try:
+                        res = fn(arg) if arg is not None else fn()
+                        if res is not None and res != {} and res != []:
+                            return res, f"{nome_ogg}.{nome_fn}"
+                    except TypeError:
+                        continue
+                    except Exception:
+                        break
+    return None, None
+
+
 def get_fitatu_today_data():
     risultato = {
         "attivo": False,
@@ -365,24 +383,7 @@ def get_fitatu_today_data():
 
     try:
         api = _crea_client_fitatu_060()
-        planner = getattr(api, "planner", api)
-        measurements = getattr(api, "measurements", api)
-
-        metodi_giorno = (
-            "get_day", "get_meal_day", "get_daily_summary", "get_diary",
-            "get_meal_plan", "get_summary", "get_nutrients", "get_meals", "get_entries"
-        )
-        dati_giorno, metodo_usato = _chiama_metodo_fitatu(planner, metodi_giorno, oggi_str)
-        if dati_giorno is None and planner is not api:
-            dati_giorno, metodo_usato = _chiama_metodo_fitatu(api, metodi_giorno, oggi_str)
-
-        metodi_peso = (
-            "get_weight_history", "get_body_measurements", "get_measurement_history",
-            "get_weight", "get_weights", "get_latest_weight"
-        )
-        peso_res, _ = _chiama_metodo_fitatu(measurements, metodi_peso, oggi_str)
-        if peso_res is None and measurements is not api:
-            peso_res, _ = _chiama_metodo_fitatu(api, metodi_peso, oggi_str)
+        dati_giorno, metodo_usato = _cerca_e_chiama_lettura_fitatu(api, oggi_str)
 
         risultato["attivo"] = True
         if dati_giorno is not None:
@@ -408,24 +409,15 @@ def get_fitatu_today_data():
             if cal_act is not None:
                 risultato["calorie_attivita_fitatu_kcal"] = int(round(cal_act))
 
-        if peso_res is not None:
-            p_val = _estrai_num_fitatu(peso_res, ["weight", "value", "mass"])
+            p_val = _estrai_num_fitatu(dati_giorno, ["weight", "value", "mass"])
             if p_val and 40 <= p_val <= 160:
                 risultato["peso_fitatu_kg"] = round(p_val, 1)
-            add_v = _estrai_num_fitatu(peso_res, ["abdomen", "belly", "stomach"])
-            vit_v = _estrai_num_fitatu(peso_res, ["waist"])
-            col_v = _estrai_num_fitatu(peso_res, ["neck"])
-            if add_v or vit_v or col_v:
-                risultato["misure_fitatu"] = {
-                    "addome_cm": round(add_v, 1) if add_v else None,
-                    "vita_cm": round(vit_v, 1) if vit_v else None,
-                    "collo_cm": round(col_v, 1) if col_v else None
-                }
 
         if risultato["calorie_mangiate_kcal"] == 0:
-            p_pub = [m for m in dir(planner) if not m.startswith("_")]
+            api_get = [m for m in dir(api) if not m.startswith("_") and m.startswith("get")]
+            sub_attr = [a for a in dir(api) if not a.startswith("_") and not callable(getattr(api, a, None))]
             anteprima = str(dati_giorno)[:180] if dati_giorno is not None else "None"
-            risultato["debug_info"] = f"metodo={metodo_usato} | planner={p_pub[:8]} | raw={anteprima}"
+            risultato["debug_info"] = f"metodo={metodo_usato} | api_get={api_get} | sub={sub_attr} | raw={anteprima}"
 
     except Exception as e:
         risultato["errore"] = str(e)
