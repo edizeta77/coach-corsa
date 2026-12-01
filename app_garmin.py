@@ -210,7 +210,7 @@ PROFILO_UTENTE = """
 - Obiettivo primario: Dimagrimento e riduzione del girovita (controllo cortisolo).
 - Obiettivo secondario: Miglioramento graduale del passo.
 - Frequenza corsa: Variabile in base al recupero fisico e allo stress.
-- Fonte dati attivita e salute: Garmin Connect e inserimento manuale Huawei (passi e stress).
+- Fonte dati attivita e salute: Garmin Connect e inserimento manuale Huawei (calorie e stress).
 - Preferenze alimentari: Non mangia carne bianca (pollo, tacchino, coniglio).
 """
 
@@ -251,29 +251,42 @@ st.markdown(
 )
 
 
+def normalizza_dati_huawei(dati, oggi_it):
+    if not isinstance(dati, dict) or dati.get("data") != oggi_it:
+        return {"data": oggi_it, "calorie_huawei": None, "stress_huawei": None}
+    calorie_hw = dati.get("calorie_huawei")
+    if calorie_hw is None and dati.get("passi_huawei") is not None:
+        calorie_hw = dati.get("passi_huawei")
+    return {
+        "data": oggi_it,
+        "calorie_huawei": calorie_hw,
+        "stress_huawei": dati.get("stress_huawei")
+    }
+
+
 def carica_dati_huawei():
     oggi_it = get_now_italia().date().isoformat()
     if "huawei_dati_mem" in st.session_state and isinstance(st.session_state["huawei_dati_mem"], dict):
-        dati = st.session_state["huawei_dati_mem"]
-        if dati.get("data") == oggi_it:
+        dati = normalizza_dati_huawei(st.session_state["huawei_dati_mem"], oggi_it)
+        if dati["calorie_huawei"] is not None or dati["stress_huawei"] is not None:
             return dati
     if os.path.exists(HUAWEI_FILE):
         try:
             with open(HUAWEI_FILE, "r", encoding="utf-8") as f:
-                dati = json.load(f)
-                if isinstance(dati, dict) and dati.get("data") == oggi_it:
-                    st.session_state["huawei_dati_mem"] = dati
-                    return dati
+                raw = json.load(f)
+                dati = normalizza_dati_huawei(raw, oggi_it)
+                st.session_state["huawei_dati_mem"] = dati
+                return dati
         except Exception:
             pass
-    return {"data": oggi_it, "passi_huawei": None, "stress_huawei": None}
+    return {"data": oggi_it, "calorie_huawei": None, "stress_huawei": None}
 
 
-def salva_dati_huawei(passi, stress):
+def salva_dati_huawei(calorie, stress):
     oggi_it = get_now_italia().date().isoformat()
     dati = {
         "data": oggi_it,
-        "passi_huawei": int(passi),
+        "calorie_huawei": int(calorie),
         "stress_huawei": int(stress)
     }
     st.session_state["huawei_dati_mem"] = dati
@@ -288,15 +301,15 @@ def salva_dati_huawei(passi, stress):
 def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     if not isinstance(huawei_dati, dict):
         return dati_dict
-    passi_hw = huawei_dati.get("passi_huawei")
+    calorie_hw = huawei_dati.get("calorie_huawei")
     stress_hw = huawei_dati.get("stress_huawei")
-    if passi_hw is not None or stress_hw is not None:
+    if calorie_hw is not None or stress_hw is not None:
         dati_dict["dati_huawei_manuali"] = huawei_dati
         salute = dati_dict.get("dati_giornata_analizzata")
         if not isinstance(salute, dict):
             salute = {}
-        if passi_hw is not None:
-            salute["passi_huawei_manuali"] = int(passi_hw)
+        if calorie_hw is not None:
+            salute["calorie_huawei_manuali_kcal"] = int(calorie_hw)
         if stress_hw is not None:
             salute["stress_huawei_manuale"] = int(stress_hw)
         dati_dict["dati_giornata_analizzata"] = salute
@@ -842,7 +855,7 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "FONTE DATI: Usa i dati di Garmin Connect, i dati inseriti manualmente da Huawei (se presenti) e le misure corporee registrate.\n"
+        "FONTE DATI: Usa i dati di Garmin Connect, i dati inseriti manualmente da Huawei (calorie e stress, se presenti) e le misure corporee registrate.\n"
         "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'.\n"
     )
 
@@ -874,7 +887,7 @@ def analyze_complete_day(dati_json):
         "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
         "CONSIGLIO_POST_CORSA: [Se ha_corso_oggi e True, scrivi qui in 2 frasi cosa mangiare subito dopo la corsa appena terminata; altrimenti scrivi NESSUNO]\n\n"
         "Scrivi l'analisi seguendo questi 4 punti:\n"
-        "1. **Attivita Garmin / Huawei, Calorie Attive e Stato di Oggi:**\n"
+        "1. **Attivita Garmin / Huawei, Calorie e Stato di Oggi:**\n"
         "2. **Peso Mattutino, Misure Corporee e Bilancio di Ieri:**\n"
         "3. **Cosa Mangiare (Pranzo o Cena) e Obiettivo Movimento:**\n"
         "4. **Prossima Corsa (Quando e Ritmo):**"
@@ -943,7 +956,7 @@ def avvia_app():
         addome_att_label = f"{ultima_misura.get('addome_cm')} cm" if ultima_misura.get('addome_cm') else "N/D"
 
         huawei_oggi = carica_dati_huawei()
-        passi_hw_default = int(huawei_oggi.get("passi_huawei") or 0)
+        calorie_hw_default = int(huawei_oggi.get("calorie_huawei") or 0)
         stress_hw_default = int(huawei_oggi.get("stress_huawei") or 30)
 
         # 1. PESO SU GARMIN CONNECT
@@ -1061,24 +1074,24 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
-        # 2. SCHERMATA HUAWEI (PASSI QUOTIDIANI E STRESS)
+        # 2. SCHERMATA HUAWEI (CALORIE SMARTWATCH E STRESS)
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">2. Huawei — Passi Quotidiani e Stress</div>'
-            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci manualmente i passi quotidiani e il valore di stress di Huawei.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">2. Huawei — Calorie Smartwatch e Stress</div>'
+            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci manualmente le calorie conteggiate dallo smartwatch e il livello di stress.</div>'
             '</div>',
             unsafe_allow_html=True
         )
         with st.form("form_huawei_manuale", clear_on_submit=False):
             c_hw1, c_hw2 = st.columns(2)
             with c_hw1:
-                in_passi_huawei = st.number_input(
-                    "Passi quotidiani Huawei",
+                in_calorie_huawei = st.number_input(
+                    "Calorie Huawei (kcal)",
                     min_value=0,
-                    max_value=100000,
-                    value=passi_hw_default,
-                    step=100,
-                    key="input_passi_huawei_manuale"
+                    max_value=15000,
+                    value=calorie_hw_default,
+                    step=10,
+                    key="input_calorie_huawei_manuale"
                 )
             with c_hw2:
                 in_stress_huawei = st.number_input(
@@ -1089,12 +1102,12 @@ def avvia_app():
                     step=1,
                     key="input_stress_huawei_manuale"
                 )
-            salva_hw = st.form_submit_button("Salva Passi e Stress Huawei", type="primary")
+            salva_hw = st.form_submit_button("Salva Calorie e Stress Huawei", type="primary")
         if salva_hw:
             with st.spinner("Salvataggio dati Huawei e aggiornamento analisi..."):
-                salva_dati_huawei(in_passi_huawei, in_stress_huawei)
+                salva_dati_huawei(in_calorie_huawei, in_stress_huawei)
                 aggiorna_analisi_con_dati_locali()
-                st.success(f"Salvati dati Huawei: {int(in_passi_huawei)} passi • Stress {int(in_stress_huawei)}.")
+                st.success(f"Salvati dati Huawei: {int(in_calorie_huawei)} kcal • Stress {int(in_stress_huawei)}.")
 
         # 3. SCHERMATA GARMIN CONNECT
         st.markdown(
@@ -1135,9 +1148,9 @@ def avvia_app():
             passi_att = int(to_float_sicuro(s_oggi.get("passi_totali"), 0))
             hw_curr = carica_dati_huawei()
             hw_txt = ""
-            if hw_curr.get("passi_huawei") is not None or hw_curr.get("stress_huawei") is not None:
+            if hw_curr.get("calorie_huawei") is not None or hw_curr.get("stress_huawei") is not None:
                 hw_txt = (
-                    f" • Huawei: {hw_curr.get('passi_huawei', 'N/D')} passi / "
+                    f" • Huawei: {hw_curr.get('calorie_huawei', 'N/D')} kcal / "
                     f"stress {hw_curr.get('stress_huawei', 'N/D')}"
                 )
             riepilogo_txt = (
