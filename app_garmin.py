@@ -201,7 +201,6 @@ FITATU_PASSWORD = st.secrets.get("FITATU_PASSWORD", "")
 SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
 TZ_ITALIA = ZoneInfo("Europe/Rome")
-PARTENZA_TACHIMETRO_DEFAULT = 1900
 FABBISOGNO_CENTRO_KCAL = 1600
 
 PROFILO_UTENTE = """
@@ -211,10 +210,8 @@ PROFILO_UTENTE = """
 - Obiettivo secondario: Miglioramento graduale del passo.
 - Frequenza corsa: Variabile in base al recupero fisico e allo stress.
 - Regola calorica del contachilometri:
-  * Il punto di partenza a sinistra (zona rossa) corrisponde alle calorie mangiate oggi su Fitatu (oppure 1900 kcal se su Fitatu non ci sono ancora pasti registrati o sono inferiori a 1600 kcal).
-  * Il centro del contachilometri corrisponde a 1600 kcal (il fabbisogno quotidiano di equilibrio).
-  * Fino a quando le calorie mangiate meno le calorie attive restano sopra 1600 kcal, la lancetta resta nella zona rossa a sinistra.
-  * Quando le calorie attive superano lo scarto rispetto a 1600 kcal, si entra nella zona verde a destra: qui i numeri salgono progressivamente da 1600 verso 1700, 1800, 1900, 2000 (ogni punto oltre 1600 corrisponde alle calorie di deficit reale).
+  * Il contachilometri sottrae le calorie attive Garmin dalle calorie registrate oggi su Fitatu (oppure da 1600 kcal se su Fitatu non ci sono ancora pasti registrati).
+  * Il centro di equilibrio e' 1600 kcal.
   * Se sulle attivita risultano piu fonti (Fitatu, Garmin, Huawei), per le calorie attive si considera esclusivamente Garmin.
 - Preferenze alimentari: Non mangia carne bianca (pollo, tacchino, coniglio).
 """
@@ -283,38 +280,7 @@ def _estrai_num_fitatu(obj, chiavi, depth=0):
     return None
 
 
-def _estrai_calorie_cibo_fitatu(obj, depth=0):
-    if obj is None or depth > 6:
-        return None
-    chiavi_cibo = (
-        "foodcalories", "food_calories", "consumedcalories", "consumed_calories",
-        "dietenergy", "diet_energy", "eaten", "mealskcal", "meals_kcal",
-        "foodkcal", "food_kcal", "intake", "intakekcal", "intake_kcal"
-    )
-    if isinstance(obj, dict):
-        for dk, dv in obj.items():
-            dk_low = str(dk).lower().replace("-", "_")
-            if any(k in dk_low for k in chiavi_cibo) and dv is not None and not isinstance(dv, (dict, list)):
-                try:
-                    return float(dv)
-                except Exception:
-                    pass
-        for v in obj.values():
-            res = _estrai_calorie_cibo_fitatu(v, depth + 1)
-            if res is not None:
-                return res
-    elif isinstance(obj, list):
-        for item in obj:
-            res = _estrai_calorie_cibo_fitatu(item, depth + 1)
-            if res is not None:
-                return res
-    elif hasattr(obj, "__dict__"):
-        return _estrai_calorie_cibo_fitatu(vars(obj), depth + 1)
-    return None
-
-
 def _estrai_solo_calorie_garmin_da_fitatu(obj, depth=0):
-    """Se su Fitatu compaiono attivita/calorie da Garmin/Huawei/Fitatu, somma solo quelle Garmin."""
     if obj is None or depth > 6:
         return None, False
 
@@ -322,8 +288,7 @@ def _estrai_solo_calorie_garmin_da_fitatu(obj, depth=0):
     trovata_fonte_esterna = False
 
     def _is_garmin(testo):
-        t = str(testo).lower()
-        return "garmin" in t
+        return "garmin" in str(testo).lower()
 
     def _is_altra_fonte_att(testo):
         t = str(testo).lower()
@@ -452,8 +417,7 @@ def _cerca_e_chiama_lettura_fitatu(api, data_str):
                 continue
             res = _invoca_fn_con_data(fn, data_str)
             if res is not None:
-                cal_cibo = _estrai_calorie_cibo_fitatu(res)
-                cal_check = cal_cibo if cal_cibo is not None else _estrai_num_fitatu(
+                cal_check = _estrai_num_fitatu(
                     res,
                     ["kcal", "energy", "calories", "totalEnergy", "consumedCalories", "dietEnergy", "eaten", "value"]
                 )
@@ -491,8 +455,7 @@ def get_fitatu_today_data():
 
         risultato["attivo"] = True
         if dati_giorno is not None:
-            cal_cibo = _estrai_calorie_cibo_fitatu(dati_giorno)
-            cal_in = cal_cibo if cal_cibo is not None else _estrai_num_fitatu(
+            cal_in = _estrai_num_fitatu(
                 dati_giorno,
                 ["kcal", "energy", "calories", "totalEnergy", "consumedCalories", "dietEnergy", "eaten", "value"]
             )
@@ -517,11 +480,8 @@ def get_fitatu_today_data():
             if p_val and 40 <= p_val <= 160:
                 risultato["peso_fitatu_kg"] = round(p_val, 1)
 
-        if risultato["calorie_mangiate_kcal"] == 0:
-            summary_obj = getattr(api, "summary", None)
-            s_metodi = [m for m in dir(summary_obj) if not m.startswith("_")] if summary_obj is not None else []
-            anteprima = str(dati_giorno)[:180] if dati_giorno is not None else "None"
-            risultato["debug_info"] = f"metodo={metodo_usato} | summary={s_metodi} | raw={anteprima}"
+            chiavi_raw = list(dati_giorno.keys()) if isinstance(dati_giorno, dict) else type(dati_giorno).__name__
+            risultato["debug_info"] = f"metodo={metodo_usato} | chiavi={chiavi_raw} | raw={str(dati_giorno)[:220]}"
 
     except Exception as e:
         risultato["errore"] = str(e)
@@ -835,43 +795,39 @@ def get_yesterday_context(client, recent_runs=None):
 
 
 def calcola_stato_tachimetro(salute_dict, fitatu_dict=None):
-    # Calorie attive: solo Garmin (se Fitatu riporta attivita' da piu fonti, si considera solo Garmin)
-    cal_attive_garmin = int(to_float_sicuro(salute_dict.get("calorie_attive"), 0))
+    # Calorie attive: solo Garmin
+    cal_attive_garmin = int(to_float_sicuro((salute_dict or {}).get("calorie_attive"), 0))
     cal_garmin_da_fitatu = int(to_float_sicuro((fitatu_dict or {}).get("calorie_attivita_garmin_da_fitatu_kcal"), 0))
     cal_attive = cal_attive_garmin if cal_attive_garmin > 0 else cal_garmin_da_fitatu
 
-    # Calorie caricate da Fitatu (cibo)
+    # Calorie caricate da Fitatu (se 0, parte da 1600 di riferimento)
     cal_mangiate_fitatu = int(to_float_sicuro((fitatu_dict or {}).get("calorie_mangiate_kcal"), 0))
-    if cal_mangiate_fitatu >= 1650:
-        partenza_kcal = cal_mangiate_fitatu
-    else:
-        partenza_kcal = PARTENZA_TACHIMETRO_DEFAULT
+    base_calorie = cal_mangiate_fitatu if cal_mangiate_fitatu > 0 else FABBISOGNO_CENTRO_KCAL
 
-    soglia_equilibrio = max(partenza_kcal - FABBISOGNO_CENTRO_KCAL, 1)
+    # Sottrazione reale: calorie caricate (Fitatu) meno calorie attive (Garmin)
+    valore_sottrazione = base_calorie - cal_attive
+    deficit_reale = cal_attive - max(cal_mangiate_fitatu - FABBISOGNO_CENTRO_KCAL, 0) if cal_mangiate_fitatu > FABBISOGNO_CENTRO_KCAL else (FABBISOGNO_CENTRO_KCAL - cal_mangiate_fitatu + cal_attive)
 
-    if cal_attive <= soglia_equilibrio:
-        valore_lancetta = partenza_kcal - cal_attive
-        deficit_reale = cal_attive - soglia_equilibrio
-        zona = "ROSSA (Sopra fabbisogno 1600)"
+    if valore_sottrazione <= FABBISOGNO_CENTRO_KCAL:
+        zona = "VERDE (Sotto/in linea con 1600)"
         dettaglio = (
-            f"Zona rossa a {valore_lancetta} kcal (partenza {partenza_kcal} kcal, Fitatu {cal_mangiate_fitatu} kcal, Garmin attive {cal_attive} kcal): "
-            f"mancano {abs(deficit_reale)} kcal attive per raggiungere il centro (1600)."
+            f"Calcolo {base_calorie} - {cal_attive} = {valore_sottrazione} kcal "
+            f"(Fitatu {cal_mangiate_fitatu} kcal - Garmin attive {cal_attive} kcal)."
         )
     else:
-        deficit_reale = cal_attive - soglia_equilibrio
-        valore_lancetta = FABBISOGNO_CENTRO_KCAL + deficit_reale
-        zona = "VERDE (Deficit attivo)"
+        zona = "ROSSA (Sopra 1600 kcal)"
         dettaglio = (
-            f"Zona verde a {valore_lancetta} kcal (Fitatu {cal_mangiate_fitatu} kcal, Garmin attive {cal_attive} kcal): "
-            f"deficit reale attivo di {deficit_reale} kcal oltre il centro (1600)."
+            f"Calcolo {base_calorie} - {cal_attive} = {valore_sottrazione} kcal "
+            f"(Fitatu {cal_mangiate_fitatu} kcal - Garmin attive {cal_attive} kcal; mancano {valore_sottrazione - FABBISOGNO_CENTRO_KCAL} kcal per scendere a 1600)."
         )
+
     return {
-        "partenza_sinistra_kcal": partenza_kcal,
+        "partenza_sinistra_kcal": max(base_calorie, FABBISOGNO_CENTRO_KCAL),
         "calorie_mangiate_fitatu_kcal": cal_mangiate_fitatu,
         "centro_fabbisogno_kcal": FABBISOGNO_CENTRO_KCAL,
         "calorie_attive_totali_kcal": cal_attive,
         "fonte_calorie_attive": "Garmin",
-        "valore_attuale_lancetta_kcal": valore_lancetta,
+        "valore_attuale_lancetta_kcal": valore_sottrazione,
         "deficit_calorico_reale_kcal": deficit_reale,
         "zona_tachimetro": zona,
         "spiegazione": dettaglio
@@ -1070,57 +1026,48 @@ def render_batteria_stress(colore, descrizione):
 
 def render_tachimetro_calorie(dati_json_str):
     cal_attive = 0
-    partenza_kcal = PARTENZA_TACHIMETRO_DEFAULT
-    ha_corso = False
     cal_fitatu_in = 0
+    valore_sottrazione = FABBISOGNO_CENTRO_KCAL
+    ha_corso = False
     try:
         dati = json.loads(dati_json_str) if dati_json_str else {}
         tach = dati.get("tachimetro_calorie", {})
         cal_attive = int(to_float_sicuro(tach.get("calorie_attive_totali_kcal"), 0))
-        partenza_kcal = int(to_float_sicuro(tach.get("partenza_sinistra_kcal"), PARTENZA_TACHIMETRO_DEFAULT))
         cal_fitatu_in = int(to_float_sicuro(tach.get("calorie_mangiate_fitatu_kcal"), 0))
+        base = cal_fitatu_in if cal_fitatu_in > 0 else FABBISOGNO_CENTRO_KCAL
+        valore_sottrazione = base - cal_attive
         corsa = dati.get("corsa_effettuata", "")
         ha_corso = isinstance(corsa, dict)
     except Exception:
         pass
 
-    soglia_eq = max(partenza_kcal - FABBISOGNO_CENTRO_KCAL, 1)
-    if cal_attive <= soglia_eq:
-        valore_display = partenza_kcal - cal_attive
-        deficit_reale = cal_attive - soglia_eq
-        frazione = cal_attive / float(soglia_eq)
-        angolo_deg = -90.0 + (frazione * 90.0)
+    sotto_1600 = valore_sottrazione <= FABBISOGNO_CENTRO_KCAL
+    if sotto_1600:
+        frazione_verde = min(max((FABBISOGNO_CENTRO_KCAL - valore_sottrazione) / 400.0, 0.0), 1.0)
+        angolo_deg = frazione_verde * 90.0
+        bordo = "#16a34a"
+        colore_stato = "#15803d"
+        pill_bg = "#dcfce7"
+        stato_txt = f"ZONA VERDE &bull; {cal_fitatu_in} - {cal_attive} = {valore_sottrazione} kcal"
     else:
-        deficit_reale = cal_attive - soglia_eq
-        valore_display = FABBISOGNO_CENTRO_KCAL + deficit_reale
-        frazione_verde = min(deficit_reale / 400.0, 1.0)
-        angolo_deg = 0.0 + (frazione_verde * 90.0)
+        frazione_rossa = min(max((valore_sottrazione - FABBISOGNO_CENTRO_KCAL) / 400.0, 0.0), 1.0)
+        angolo_deg = -(frazione_rossa * 90.0)
+        bordo = "#dc2626"
+        colore_stato = "#b91c1c"
+        pill_bg = "#fee2e2"
+        stato_txt = f"ZONA ROSSA &bull; {cal_fitatu_in} - {cal_attive} = {valore_sottrazione} kcal"
 
     rad = math.radians(angolo_deg)
     nx = round(160.0 + 90.0 * math.sin(rad), 1)
     ny = round(155.0 - 90.0 * math.cos(rad), 1)
 
-    if deficit_reale >= 0:
-        bordo = "#16a34a"
-        colore_stato = "#15803d"
-        pill_bg = "#dcfce7"
-        stato_txt = f"ZONA VERDE &bull; Deficit reale: {deficit_reale} kcal"
-    else:
-        bordo = "#dc2626"
-        colore_stato = "#b91c1c"
-        pill_bg = "#fee2e2"
-        stato_txt = f"ZONA ROSSA &bull; Mancano {abs(deficit_reale)} kcal al centro (1600)"
-
     etichetta_corsa = " + CORSA" if ha_corso else ""
-    etichetta_fitatu = f" + FITATU ({cal_fitatu_in} KCAL)" if cal_fitatu_in > 0 else ""
-    mid_rosso = int(round((partenza_kcal + FABBISOGNO_CENTRO_KCAL) / 2))
-
     svg_html = (
         f'<div style="border:2px solid {bordo};border-radius:18px;padding:16px 14px;'
         f'background:#ffffff;text-align:center;opacity:1;'
         f'box-shadow:0 8px 22px rgba(15, 23, 42, 0.09);">'
         f'<div style="font-weight:800;font-size:14px;margin-bottom:6px;color:#0f172a;letter-spacing:0.2px;">'
-        f'CONTACHILOMETRI CALORIE &bull; GARMIN &amp; FITATU{etichetta_corsa}{etichetta_fitatu}'
+        f'CONTACHILOMETRI CALORIE &bull; FITATU - GARMIN{etichetta_corsa}'
         f'</div>'
         f'<svg viewBox="0 0 320 185" style="width:100%;max-width:350px;height:auto;display:block;margin:0 auto;">'
         f'<defs>'
@@ -1139,23 +1086,13 @@ def render_tachimetro_calorie(dati_json_str):
         f'<path d="M 45 155 A 115 115 0 0 1 160 40" fill="none" stroke="url(#gradRossoSfumato)" stroke-width="26" stroke-linecap="butt" />'
         f'<path d="M 160 40 A 115 115 0 0 1 275 155" fill="none" stroke="url(#gradVerdeSfumato)" stroke-width="26" stroke-linecap="butt" />'
         f'<line x1="160" y1="22" x2="160" y2="55" stroke="#0f172a" stroke-width="3.5" />'
-        f'<line x1="78" y1="73" x2="90" y2="85" stroke="#ffffff" stroke-width="2.5" />'
-        f'<line x1="199" y1="61" x2="209" y2="37" stroke="#ffffff" stroke-width="2" />'
-        f'<line x1="232" y1="83" x2="250" y2="65" stroke="#ffffff" stroke-width="2.5" />'
-        f'<line x1="254" y1="116" x2="278" y2="106" stroke="#ffffff" stroke-width="2" />'
-        f'<text x="16" y="160" font-size="11.5" font-weight="800" fill="#991b1b" text-anchor="middle">{partenza_kcal}</text>'
-        f'<text x="58" y="60" font-size="11" font-weight="800" fill="#dc2626" text-anchor="middle">{mid_rosso}</text>'
         f'<text x="160" y="16" font-size="13" font-weight="900" fill="#0f172a" text-anchor="middle">1600</text>'
-        f'<text x="215" y="29" font-size="10.5" font-weight="800" fill="#16a34a" text-anchor="middle">1700</text>'
-        f'<text x="261" y="59" font-size="10.5" font-weight="800" fill="#16a34a" text-anchor="middle">1800</text>'
-        f'<text x="292" y="105" font-size="10.5" font-weight="800" fill="#15803d" text-anchor="middle">1900</text>'
-        f'<text x="304" y="160" font-size="11.5" font-weight="800" fill="#14532d" text-anchor="middle">2000</text>'
         f'<line x1="160" y1="155" x2="{nx}" y2="{ny}" stroke="#0f172a" stroke-width="4.5" stroke-linecap="round" />'
         f'<circle cx="160" cy="155" r="10" fill="#0f172a" />'
         f'<circle cx="160" cy="155" r="4.5" fill="#f8fafc" />'
         f'</svg>'
         f'<div style="font-size:21px;font-weight:900;color:{colore_stato};margin-top:-2px;">'
-        f'{valore_display} kcal <span style="font-size:13px;font-weight:600;color:#334155;">({cal_attive} kcal attive Garmin)</span>'
+        f'{valore_sottrazione} kcal <span style="font-size:13px;font-weight:600;color:#334155;">({cal_fitatu_in} Fitatu - {cal_attive} Garmin)</span>'
         f'</div>'
         f'<div style="display:inline-block;background:{pill_bg};color:{colore_stato};'
         f'font-size:12.5px;font-weight:800;padding:5px 14px;border-radius:999px;margin-top:6px;">'
@@ -1199,10 +1136,10 @@ def analyze_complete_day(dati_json):
 
     regole_comportamento = (
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano. Se ha mangiato troppo su Fitatu, se si e mosso poco o se il deficit non basta, diglielo chiaramente in faccia e indica cosa correggere.\n"
+        "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "DATI FITATU E BILANCIO: Controlla sempre 'dati_fitatu_oggi' (calorie mangiate oggi su Fitatu, carboidrati, proteine, grassi) insieme al contachilometri. Per le calorie attive considera sempre solo Garmin.\n"
-        "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee' (addome_cm, vita_cm, collo_cm, massa_grassa_stima_perc). Analizzane sempre l'andamento reale senza ignorarli mai.\n"
+        "DATI FITATU E BILANCIO: Controlla sempre 'dati_fitatu_oggi' insieme al contachilometri. Per le calorie attive considera sempre solo Garmin.\n"
+        "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'.\n"
     )
 
     if is_notte:
@@ -1210,19 +1147,16 @@ def analyze_complete_day(dati_json):
             f"{regole_comportamento}\n"
             f"Profilo atleta:\n{PROFILO_UTENTE}\n\n"
             f"Dati completi della giornata appena conclusa:\n{dati_json}\n\n"
-            "ATTENZIONE: L'ATLETA HA APPENA CHIUSO LA GIORNATA ('GIORNATA CONCLUSA - VADO A LETTO').\n"
-            "Fai il bilancio definitivo guardando 'dati_fitatu_oggi', 'tachimetro_calorie' (partenza a sinistra, centro 1600 kcal equilibrio, salita verde a destra), il peso di stamattina e le misure corporee, e PREVEDI CON PRECISIONE IL PESO DI DOMATTINA.\n"
-            "Ricorda che circa 7000 kcal di deficit = 1 kg di grasso reale, ma sulla bilancia del mattino seguente influiscono i liquidi (se oggi ha corso o avuto stress alto avra +0.2 / +0.4 kg di ritenzione temporanea; se e stato rilassato e idratato vedra il calo subito).\n\n"
             "PRIME QUATTRO RIGHE OBBLIGATORIE:\n"
             "LED_DIMAGRIMENTO: [VERDE, GIALLO o ROSSO]\n"
             "LED_ALLENAMENTO: [VERDE, GIALLO o ROSSO]\n"
             "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
             "CONSIGLIO_POST_CORSA: NESSUNO\n\n"
-            "Subito dopo, scrivi l'analisi serale seguendo rigorosamente questi 4 punti:\n"
-            "1. **Resoconto Totale e Schietto della Giornata:** Riassumi calorie mangiate su Fitatu, calorie attive bruciate (solo Garmin), posizione finale sul contachilometri, eventuale corsa, stress e stato di peso e misure corporee.\n"
-            "2. **Previsione Peso di Domattina (In Kg Esatti):** Partendo dal peso di stamattina ('peso_comunicato_stamattina_kg'), indica in kg esatti quanto pesera domattina (distinguendo la variazione reale di grasso dovuta al bilancio calorico di oggi dall'oscillazione attesa sulla bilancia per liquidi/glicogeno/stress).\n"
-            "3. **Recupero Notturno:** Indica senza giri di parole cosa deve fare stanotte per recuperare bene.\n"
-            "4. **Piano per Domani (Corsa o Riposo):** Stabilisci se domani deve correre o recuperare, con passo (min/km) e battiti (bpm)."
+            "Scrivi l'analisi serale seguendo questi 4 punti:\n"
+            "1. **Resoconto Totale e Schietto della Giornata:**\n"
+            "2. **Previsione Peso di Domattina (In Kg Esatti):**\n"
+            "3. **Recupero Notturno:**\n"
+            "4. **Piano per Domani (Corsa o Riposo):**"
         )
         return call_gemini_with_fallback(prompt)
 
@@ -1230,25 +1164,16 @@ def analyze_complete_day(dati_json):
         f"{regole_comportamento}\n"
         f"Profilo atleta:\n{PROFILO_UTENTE}\n\n"
         f"Dati completi:\n{dati_json}\n\n"
-        "REGOLE OBBLIGATORIE DI ANALISI:\n"
-        "1. CONTACHILOMETRI CALORIE E FITATU: Guarda 'tachimetro_calorie' e 'dati_fitatu_oggi'. Spiega quante calorie ha gia registrato su Fitatu oggi, quante ne ha bruciate attivamente (solo Garmin) e a che punto esatto si trova la lancetta rispetto al centro di equilibrio (1600 kcal).\n"
-        "2. FOCUS SULLA GIORNATA DI OGGI IN TEMPO REALE: Analizza 'dati_giornata_analizzata' ('fonte_salute_attiva') + eventuale 'corsa_effettuata' oggi in rapporto all'ora attuale ('ora_attuale_italia'). Se lo stress e 'Non comunicato', non inventarlo.\n"
-        "3. PESO MATTUTINO E MISURE CORPOREE: Analizza sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' (addome, vita, collo, massa grassa stimata) e lo storico collegandoli al movimento di ieri.\n"
-        "4. REGOLA PASTI PER FASCIA ORARIA:\n"
-        "   - Guarda 'fascia_pasto_attuale' e cosa ha gia mangiato oggi su Fitatu ('dati_fitatu_oggi').\n"
-        "   - Se e PRIMA DELLE 14:30: consiglia cosa mangiare a PRANZO OGGI (con grammi/porzioni indicative) restando dentro il bilancio giornaliero e senza mai carne bianca.\n"
-        "   - Se e TRA LE 14:30 E LE 20:00: consiglia cosa mangiare a CENA STASERA in base a quanto ha gia mangiato su Fitatu oggi, senza mai carne bianca.\n"
-        "   - Se 'ha_corso_oggi' e True: compila la quarta riga iniziale CONSIGLIO_POST_CORSA con un consiglio immediato su cosa mangiare subito dopo la corsa appena fatta (mai carne bianca). Se False, scrivi CONSIGLIO_POST_CORSA: NESSUNO.\n\n"
         "PRIME QUATTRO RIGHE OBBLIGATORIE:\n"
         "LED_DIMAGRIMENTO: [VERDE, GIALLO o ROSSO]\n"
         "LED_ALLENAMENTO: [VERDE, GIALLO o ROSSO]\n"
         "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
         "CONSIGLIO_POST_CORSA: [Se ha_corso_oggi e True, scrivi qui in 2 frasi cosa mangiare subito dopo la corsa appena terminata; altrimenti scrivi NESSUNO]\n\n"
-        "Subito dopo, scrivi l'analisi seguendo rigorosamente questi 4 punti:\n"
-        "1. **Contachilometri Calorie, Fitatu e Stato di Oggi:** Indica l'ora attuale, le calorie mangiate su Fitatu, le calorie attive bruciate (solo Garmin), la posizione attuale sul quadrante e l'eventuale corsa di oggi.\n"
-        "2. **Peso Mattutino, Misure Corporee e Bilancio di Ieri:** Valuta in modo schietto l'andamento di peso e circonferenze (addome/vita) rispetto ai giorni scorsi e al movimento di ieri.\n"
-        "3. **Cosa Mangiare (Pranzo o Cena) e Obiettivo Movimento:** In base a 'fascia_pasto_attuale' e ai macro gia registrati su Fitatu proponi un menu preciso senza carne bianca + quante calorie attive bruciare ancora oggi per entrare o salire nella zona verde.\n"
-        "4. **Prossima Corsa (Quando e Ritmo):** Indica quando fare la prossima corsa basandoti sul recupero fisico, con passo (min/km) e battiti (bpm)."
+        "Scrivi l'analisi seguendo questi 4 punti:\n"
+        "1. **Contachilometri Calorie, Fitatu e Stato di Oggi:**\n"
+        "2. **Peso Mattutino, Misure Corporee e Bilancio di Ieri:**\n"
+        "3. **Cosa Mangiare (Pranzo o Cena) e Obiettivo Movimento:**\n"
+        "4. **Prossima Corsa (Quando e Ritmo):**"
     )
     return call_gemini_with_fallback(prompt)
 
@@ -1258,7 +1183,6 @@ def ask_followup(dati_json, prima_analisi, domanda):
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
-        "Tieni conto dei dati reali registrati su Fitatu, del contachilometri calorico, del divieto di carne bianca, del peso mattutino e delle misure corporee registrate.\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
         f"Domanda dell'atleta: {domanda}"
@@ -1328,7 +1252,7 @@ def avvia_app():
             p_g = fit_corr.get("proteine_g", "N/D")
             g_g = fit_corr.get("grassi_g", "N/D")
             dbg_html = ""
-            if cal_f == 0 and fit_corr.get("debug_info"):
+            if fit_corr.get("debug_info"):
                 dbg_html = f'<div style="font-size:11.5px;color:#64748b;margin-top:4px;">Diagnostica: {fit_corr["debug_info"]}</div>'
             st.markdown(
                 f'<div class="card-fitatu">'
@@ -1523,7 +1447,7 @@ def avvia_app():
                 f"🔵 Oggi {oggi_str_display} - Ore {ora_attuale_str} -> "
                 f"Fitatu: {fit_oggi.get('calorie_mangiate_kcal', 0)} kcal | "
                 f"Calorie attive Garmin: {tach['calorie_attive_totali_kcal']} kcal | "
-                f"Quadrante: {tach['valore_attuale_lancetta_kcal']} kcal (Centro: 1600) | "
+                f"Quadrante ({fit_oggi.get('calorie_mangiate_kcal', 0)} - {tach['calorie_attive_totali_kcal']}): {tach['valore_attuale_lancetta_kcal']} kcal | "
                 f"Corsa oggi: {'Si (Garmin)' if ha_corso else 'No'}"
             )
             st.info(riepilogo_txt)
