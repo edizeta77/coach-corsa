@@ -642,9 +642,9 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, fonte
 def call_gemini_with_fallback(prompt):
     client_ai = genai.Client(
         api_key=GEMINI_API_KEY,
-        http_options=types.HttpOptions(timeout=30)
+        http_options=types.HttpOptions(timeout=45000)
     )
-    modelli = ["gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    modelli = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview"]
     ultimo_errore = ""
     for nome_modello in modelli:
         try:
