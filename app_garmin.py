@@ -281,7 +281,7 @@ def _estrai_num_fitatu(obj, chiavi, depth=0):
 
 
 def _somma_pasti_fitatu(obj, depth=0):
-    """Cerca liste o dizionari di pasti/alimenti giornalieri e somma energia/macro."""
+    """Somma calorie e macro da strutture di pasti/alimenti evitando voci di catalogo senza contesto giornaliero."""
     if obj is None or depth > 6:
         return None, None, None, None
 
@@ -295,14 +295,7 @@ def _somma_pasti_fitatu(obj, depth=0):
         nonlocal tot_kcal, tot_carb, tot_prot, tot_fat, trovato_elemento
         if not isinstance(voce, dict):
             return
-        # Evita voci di catalogo/ricette generiche senza data o senza riferimenti ai pasti
-        has_meal_or_day_hint = any(
-            k in voce for k in (
-                "mealId", "meal_id", "mealType", "meal_type", "entryId", "entry_id",
-                "date", "day", "consumed", "eaten", "servings", "amount", "grams"
-            )
-        )
-        if not has_meal_or_day_hint:
+        if "ratingcount" in {str(k).lower() for k in voce.keys()}:
             return
         kcal_v = None
         for k in ("energy", "kcal", "calories", "totalEnergy", "consumedEnergy"):
@@ -351,7 +344,6 @@ def _somma_pasti_fitatu(obj, depth=0):
                 if isinstance(v, list):
                     for sub_item in v:
                         if isinstance(sub_item, dict):
-                            # Se e' un contenitore di pasto con sotto-lista di alimenti
                             sub_list = None
                             for skey in ("items", "foods", "entries", "products"):
                                 if isinstance(sub_item.get(skey), list):
@@ -359,15 +351,7 @@ def _somma_pasti_fitatu(obj, depth=0):
                                     break
                             if sub_list is not None:
                                 for food_voce in sub_list:
-                                    if isinstance(food_voce, dict):
-                                        for ek in ("energy", "kcal", "calories"):
-                                            if ek in food_voce and food_voce[ek] is not None:
-                                                try:
-                                                    trovato_elemento = True
-                                                    tot_kcal += float(food_voce[ek])
-                                                    break
-                                                except Exception:
-                                                    pass
+                                    _estrai_da_voce(food_voce)
                             else:
                                 _estrai_da_voce(sub_item)
                 elif isinstance(v, dict):
@@ -507,6 +491,20 @@ def _invoca_fn_con_data(fn, data_str):
     return None
 
 
+def _elenca_metodi_fitatu(api):
+    nomi = []
+    for nome_sub in ("summary", "diet_plan", "foods", "measurements", "habits", "water"):
+        sub_obj = getattr(api, nome_sub, None)
+        if sub_obj is not None and not callable(sub_obj):
+            for fn_n in dir(sub_obj):
+                if not fn_n.startswith("_") and callable(getattr(sub_obj, fn_n, None)):
+                    nomi.append(f"{nome_sub}.{fn_n}")
+    for fn_n in dir(api):
+        if not fn_n.startswith("_") and callable(getattr(api, fn_n, None)):
+            nomi.append(f"api.{fn_n}")
+    return nomi
+
+
 def _cerca_e_chiama_lettura_fitatu(api, data_str):
     priorita_sub = ("summary", "diet_plan", "foods", "measurements", "habits", "water")
     oggetti_da_controllare = []
@@ -518,8 +516,13 @@ def _cerca_e_chiama_lettura_fitatu(api, data_str):
 
     oggetti_da_controllare.append(("api", api))
 
-    parole_escluse = ("search", "find", "lookup", "catalog", "recipe", "product", "add_", "create_", "delete_", "remove_", "update_", "set_", "clear_")
-    parole_giorno = ("day", "meal", "diet", "diary", "plan", "summary", "log", "entry", "nutrition", "today")
+    parole_escluse = (
+        "search", "find", "lookup", "catalog", "recipe",
+        "add_", "create_", "delete_", "remove_", "update_", "set_", "clear_"
+    )
+
+    fallback_risposta = None
+    fallback_metodo = None
 
     for nome_ogg, ogg in oggetti_da_controllare:
         for nome_fn in dir(ogg):
@@ -528,20 +531,25 @@ def _cerca_e_chiama_lettura_fitatu(api, data_str):
             low = nome_fn.lower()
             if any(p in low for p in parole_escluse):
                 continue
-            if nome_ogg == "api" and not any(g in low for g in parole_giorno):
-                continue
             fn = getattr(ogg, nome_fn, None)
             if not callable(fn):
                 continue
             res = _invoca_fn_con_data(fn, data_str)
             if res is not None:
                 sk, _, _, _ = _somma_pasti_fitatu(res)
-                if sk is not None:
+                if sk is not None and sk > 0:
                     return res, f"{nome_ogg}.{nome_fn}"
-                if isinstance(res, dict) and any(k in str(res).lower() for k in ("meal", "diet", "kcal", "energy", "calories", "consumed")):
+                cal_check = _estrai_num_fitatu(
+                    res,
+                    ["consumedCalories", "consumed_calories", "dietEnergy", "diet_energy", "eatenCalories", "eaten_calories", "kcal", "energy", "calories", "value"]
+                )
+                if cal_check is not None and cal_check > 0 and "ratingcount" not in str(res).lower():
                     return res, f"{nome_ogg}.{nome_fn}"
+                if fallback_risposta is None:
+                    fallback_risposta = res
+                    fallback_metodo = f"{nome_ogg}.{nome_fn}"
 
-    return None, None
+    return fallback_risposta, fallback_metodo
 
 
 def get_fitatu_today_data():
@@ -584,7 +592,7 @@ def get_fitatu_today_data():
             else:
                 cal_in = _estrai_num_fitatu(
                     dati_giorno,
-                    ["consumedCalories", "consumed_calories", "dietEnergy", "diet_energy", "eatenCalories", "eaten_calories", "kcal", "energy", "calories"]
+                    ["consumedCalories", "consumed_calories", "dietEnergy", "diet_energy", "eatenCalories", "eaten_calories", "kcal", "energy", "calories", "value"]
                 )
                 carb = _estrai_num_fitatu(dati_giorno, ["carbohydrate", "carbohydrates", "carbs", "carb"])
                 prot = _estrai_num_fitatu(dati_giorno, ["protein", "proteins"])
@@ -607,9 +615,10 @@ def get_fitatu_today_data():
                 risultato["peso_fitatu_kg"] = round(p_val, 1)
 
             chiavi_raw = list(dati_giorno.keys()) if isinstance(dati_giorno, dict) else type(dati_giorno).__name__
-            risultato["debug_info"] = f"metodo={metodo_usato} | chiavi={chiavi_raw} | raw={str(dati_giorno)[:220]}"
+            risultato["debug_info"] = f"metodo={metodo_usato} | chiavi={chiavi_raw} | raw={str(dati_giorno)[:240]}"
         else:
-            risultato["debug_info"] = "metodo=None (nessun metodo diario/pasti ha restituito dati per oggi)"
+            metodi_disp = ", ".join(_elenca_metodi_fitatu(api)[:25])
+            risultato["debug_info"] = f"metodo=None | metodi_client=[{metodi_disp}]"
 
     except Exception as e:
         risultato["errore"] = str(e)
