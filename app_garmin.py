@@ -662,7 +662,59 @@ def analyze_complete_day(dati_json):
             f"Dati completi della giornata appena conclusa:\n{dati_json}\n\n"
             "ATTENZIONE: L'ATLETA HA APPENA PREMUTO IL PULSANTE 'GIORNATA CONCLUSA - VADO A LETTO'.\n"
             "Devi fare il bilancio definitivo di tutta la giornata e PREVEDERE IL PESO DI DOMATTINA partendo da 'peso_comunicato_stamattina_kg' e da 'bilancio_handicap_1800'.\n"
-            "Ricorda la regola fisiologidef esegui_scarico_e_analisi_oggi():
+            "Ricorda la regola fisiologica: circa 7000 kcal di deficit = 1 kg di grasso reale (quindi es. 350 kcal di deficit = circa -0.05 kg di grasso), ma nella bilancia del mattino seguente influiscono molto i liquidi (se oggi ha corso o avuto stress alto potra avere +0.2 / +0.4 kg di ritenzione temporanea; se ha bevuto bene ed e stato rilassato vedra il calo subito).\n\n"
+            "PRIME QUATTRO RIGHE OBBLIGATORIE:\n"
+            "LED_DIMAGRIMENTO: [VERDE, GIALLO o ROSSO]\n"
+            "LED_ALLENAMENTO: [VERDE, GIALLO o ROSSO]\n"
+            "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
+            "CONSIGLIO_POST_CORSA: NESSUNO\n\n"
+            "Subito dopo, scrivi l'analisi serale seguendo rigorosamente questi 4 punti:\n"
+            "1. **Resoconto Totale della Giornata Appena Conclusa:** Riassumi passi totali, calorie attive recuperate contro l'handicap iniziale di -1800 kcal, eventuale corsa di oggi e livello di stress.\n"
+            "2. **Previsione Peso di Domattina (Dettagliata):** Partendo esattamente dal peso di stamattina ('peso_comunicato_stamattina_kg'), indica in kg esatti quanto pesera domattina (sia la variazione reale di grasso dovuta al bilancio calorico di oggi, sia l'oscillazione attesa sulla bilancia tra liquidi/glicogeno/stress).\n"
+            "3. **Valutazione Recupero Notturno:** Indica come preparare il riposo stanotte in base allo sforzo e allo stress di oggi.\n"
+            "4. **Piano per Domani (Corsa o Riposo):** Indica se domani conviene correre o recuperare, con passo (min/km) e battiti (bpm)."
+        )
+        return call_gemini_with_fallback(prompt)
+
+    prompt = (
+        "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
+        f"Profilo atleta:\n{PROFILO_UTENTE}\n"
+        "Usa un linguaggio semplice, diretto e concreto, senza termini tecnici.\n\n"
+        f"Dati completi:\n{dati_json}\n\n"
+        "REGOLE OBBLIGATORIE DI ANALISI:\n"
+        "1. HANDICAP INIZIALE -1800 KCAL: L'atleta parte gia dal mattino con un handicap di -1800 kcal (il cibo che mangera nella giornata). Guarda 'bilancio_handicap_1800' per dire quanto ha gia recuperato con il metabolismo basale + passi + corsa e quante kcal mancano ancora per andare in attivo.\n"
+        "2. FOCUS SULLA GIORNATA DI OGGI IN TEMPO REALE: Analizza 'dati_giornata_analizzata' ('fonte_salute_attiva') + eventuale 'corsa_effettuata' oggi in rapporto all'ora attuale ('ora_attuale_italia').\n"
+        "3. REGOLA PASTI PER FASCIA ORARIA (MOLTO IMPORTANTE):\n"
+        "   - Guarda 'fascia_pasto_attuale'.\n"
+        "   - Se e PRIMA DELLE 14:30: consiglia cosa mangiare a PRANZO OGGI (con grammi/porzioni indicative) restando dentro l'handicap di 1800 kcal giornaliere e senza mai carne bianca.\n"
+        "   - Se e TRA LE 14:30 E LE 20:00: consiglia cosa mangiare a CENA STASERA restando dentro l'handicap di 1800 kcal giornaliere e senza mai carne bianca.\n"
+        "   - Se 'ha_corso_oggi' e True: compila la quarta riga iniziale CONSIGLIO_POST_CORSA con un consiglio immediato su cosa mangiare subito dopo la corsa appena fatta (rientrando nelle 1800 kcal, mai carne bianca). Se False, scrivi CONSIGLIO_POST_CORSA: NESSUNO.\n"
+        "4. RUOLO DI IERI: Usa 'contesto_giornata_precedente_ieri' per dire se ieri ha superato l'handicap o e stato sedentario e collegalo al peso di stamattina.\n\n"
+        "PRIME QUATTRO RIGHE OBBLIGATORIE:\n"
+        "LED_DIMAGRIMENTO: [VERDE, GIALLO o ROSSO]\n"
+        "LED_ALLENAMENTO: [VERDE, GIALLO o ROSSO]\n"
+        "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
+        "CONSIGLIO_POST_CORSA: [Se ha_corso_oggi e True, scrivi qui in 2 frasi cosa mangiare subito dopo la corsa appena terminata; altrimenti scrivi NESSUNO]\n\n"
+        "Subito dopo, scrivi l'analisi seguendo rigorosamente questi 4 punti:\n"
+        "1. **Come Sta Procedendo Oggi (Handicap -1800 kcal, Passi e Corsa):** Indica l'ora attuale, la fonte dati, passi, calorie recuperate contro l'handicap di -1800 kcal e eventuale corsa di oggi.\n"
+        "2. **Bilancio di Ieri, Peso Mattutino e Recupero:** Indica se ieri ha vinto l'handicap calorico o e rimasto sedentario, collega il peso di stamattina e valuta il recupero.\n"
+        "3. **Cosa Mangiare (Pranzo o Cena dentro le 1800 kcal) e Quanti Passi Mancano:** In base a 'fascia_pasto_attuale' (Pranzo se prima delle 14:30, Cena se prima delle 20:00) proponi un menu preciso senza carne bianca + quanti passi/calorie aggiungere entro sera.\n"
+        "4. **Prossima Corsa (Quando e Ritmo):** Consiglia quando fare la prossima corsa basandoti solo sul recupero fisico e sullo stress, indicando passo (min/km) e battiti (bpm)."
+    )
+    return call_gemini_with_fallback(prompt)
+
+def ask_followup(dati_json, prima_analisi, domanda):
+    prompt = (
+        "Sei un esperto dietologo sportivo e coach di corsa.\n"
+        f"Atleta:\n{PROFILO_UTENTE}\n"
+        "Rispondi in modo semplice e diretto, senza termini tecnici, tenendo conto dell'handicap di -1800 kcal dal mattino, dei passi/calorie attive e del divieto di carne bianca.\n"
+        f"Dati completi:\n{dati_json}\n"
+        f"Analisi precedente:\n{prima_analisi}\n"
+        f"Domanda dell'atleta: {domanda}"
+    )
+    return call_gemini_with_fallback(prompt)
+
+def esegui_scarico_e_analisi_oggi():
     garmin = get_garmin_client()
     oggi_it = get_now_italia().date().isoformat()
     salute_oggi = get_daily_wellness(garmin, oggi_it)
@@ -970,22 +1022,18 @@ def avvia_app():
                         dati_json = st.session_state.get('dati_json_correnti', '')
                         analisi_prec = st.session_state.get('ultima_analisi', 'Nessuna')
                         risp = ask_followup(dati_json, analisi_prec, domanda)
-                        st.session_state['risposta_domanda'] = risca: circa 7000 kcal di deficit = 1 kg di grasso reale (quindi es. 350 kcal di deficit = circa -0.05 kg di grasso), ma nella bilancia del mattino seguente influiscono molto i liquidi (se oggi ha corso o avuto stress alto potra avere +0.2 / +0.4 kg di ritenzione temporanea; se ha bevuto bene ed e stato rilassato vedra il calo subito).\n\n"
-            "PRIME QUATTRO RIGHE OBBLIGATORIE:\n"
-            "LED_DIMAGRIMENTO: [VERDE, GIALLO o ROSSO]\n"
-            "LED_ALLENAMENTO: [VERDE, GIALLO o ROSSO]\n"
-            "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
-            "CONSIGLIO_POST_CORSA: NESSUNO\n\n"
-            "Subito dopo, scrivi l'analisi serale seguendo rigorosamente questi 4 punti:\n"
-            "1. **Resoconto Totale della Giornata Appena Conclusa:** Riassumi passi totali, calorie attive recuperate contro l'handicap iniziale di -1800 kcal, eventuale corsa di oggi e livello di stress.\n"
-            "2. **Previsione Peso di Domattina (Dettagliata):** Partendo esattamente dal peso di stamattina ('peso_comunicato_stamattina_kg'), indica in kg esatti quanto pesera domattina (sia la variazione reale di grasso dovuta al bilancio calorico di oggi, sia l'oscillazione attesa sulla bilancia tra liquidi/glicogeno/stress).\n"
-            "3. **Valutazione Recupero Notturno:** Indica come preparare il riposo stanotte in base allo sforzo e allo stress di oggi.\n"
-            "4. **Piano per Domani (Corsa o Riposo):** Indica se domani conviene correre o recuperare, con passo (min/km) e battiti (bpm)."
-        )
-        return call_gemini_with_fallback(prompt)
+                        st.session_state['risposta_domanda'] = risp
+                else:
+                    st.warning("Scrivi prima una domanda.")
 
-    prompt = (
-        "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
-        f"Profilo atleta:\n{PROFILO_UTENTE}\n"
+            if st.session_state.get('risposta_domanda'):
+                st.markdown("#### Risposta")
+                st.write(st.session_state['risposta_domanda'])
+
+    except Exception as e:
+        st.error(f"Errore imprevisto nell'app: {e}")
+        st.code(traceback.format_exc())
+
+avvia_app()
 
         
