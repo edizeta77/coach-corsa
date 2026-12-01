@@ -14,7 +14,7 @@ st.markdown("""
 <style>
 .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
     background-color: #f4f6f8 !important;
-    color: #111827 !important;
+    color: #0f172a !important;
     opacity: 1 !important;
 }
 [data-testid="stMarkdownContainer"],
@@ -26,7 +26,7 @@ st.markdown("""
 [data-testid="stMarkdownContainer"] h2,
 [data-testid="stMarkdownContainer"] h3,
 [data-testid="stMarkdownContainer"] h4 {
-    color: #111827 !important;
+    color: #0f172a !important;
     opacity: 1 !important;
 }
 [data-testid="stAlert"],
@@ -37,18 +37,18 @@ st.markdown("""
 .stAlert > div,
 .stAlert p {
     background-color: #e9eef3 !important;
-    color: #111827 !important;
+    color: #0f172a !important;
     border-color: #94a3b8 !important;
     opacity: 1 !important;
 }
 .hero-banner {
-    background-color: #27303f !important;
+    background-color: #1e293b !important;
     color: #ffffff !important;
     border-radius: 10px;
     padding: 16px 18px;
     margin-bottom: 14px;
-    border: 1px solid #475569;
-    border-left: 4px solid #64748b;
+    border: 1px solid #334155;
+    border-left: 5px solid #38bdf8;
 }
 .hero-title {
     font-size: 22px;
@@ -58,48 +58,51 @@ st.markdown("""
 }
 .hero-sub {
     font-size: 13px;
-    color: #f1f5f9 !important;
+    color: #e2e8f0 !important;
     margin-top: 4px;
 }
 div.stButton > button,
-div.stButton > button * {
-    color: #ffffff !important;
-    background-color: #27303f !important;
-    border: 1px solid #111827 !important;
+div.stButton > button *,
+div[data-testid="stFormSubmitButton"] > button,
+div[data-testid="stFormSubmitButton"] > button * {
+    color: #1e3a8a !important;
+    background-color: #dbeafe !important;
+    border: 1.5px solid #2563eb !important;
     opacity: 1 !important;
 }
 div[data-testid="stButton"] button[kind="secondary"],
 div[data-testid="stButton"] button[kind="secondary"] *,
 div.stButton > button[kind="secondary"],
 div.stButton > button[kind="secondary"] * {
-    color: #111827 !important;
-    background-color: #e2e8f0 !important;
-    border: 1px solid #475569 !important;
+    color: #0f172a !important;
+    background-color: #ffffff !important;
+    border: 1.5px solid #64748b !important;
     opacity: 1 !important;
 }
-div.stButton > button {
+div.stButton > button,
+div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
     border-radius: 8px;
-    font-weight: 600;
+    font-weight: 700;
     font-size: 14px;
     padding: 0.65rem 1rem;
 }
 .card-box {
     background-color: #ffffff !important;
     border: 1px solid #cbd5e1;
-    border-left: 4px solid #475569;
+    border-left: 4px solid #0284c7;
     border-radius: 10px;
     padding: 14px 16px;
     margin-top: 10px;
     margin-bottom: 10px;
-    color: #111827 !important;
+    color: #0f172a !important;
     opacity: 1 !important;
 }
 .badge-info {
     background-color: #e9eef3 !important;
-    color: #111827 !important;
+    color: #0f172a !important;
     border: 1px solid #94a3b8;
-    border-left: 4px solid #475569;
+    border-left: 4px solid #0284c7;
     border-radius: 8px;
     padding: 10px 14px;
     font-weight: 600;
@@ -113,7 +116,7 @@ div.stButton > button {
     padding: 16px 18px;
     margin-top: 10px;
     margin-bottom: 14px;
-    color: #111827 !important;
+    color: #0f172a !important;
     opacity: 1 !important;
 }
 .box-post-corsa {
@@ -124,7 +127,7 @@ div.stButton > button {
     padding: 14px 16px;
     margin-top: 12px;
     margin-bottom: 12px;
-    color: #111827 !important;
+    color: #0f172a !important;
     opacity: 1 !important;
 }
 </style>
@@ -139,8 +142,10 @@ def verifica_accesso():
         '<div class="hero-sub">Accesso riservato</div></div>',
         unsafe_allow_html=True
     )
-    pwd = st.text_input("Inserisci la password dell'app:", type="password")
-    if st.button("Entra", type="primary"):
+    with st.form("form_login", clear_on_submit=False):
+        pwd = st.text_input("Inserisci la password dell'app:", type="password")
+        invia_login = st.form_submit_button("Entra", type="primary")
+    if invia_login:
         app_pwd = st.secrets.get("APP_PASSWORD", "")
         if app_pwd and pwd == app_pwd:
             st.session_state["autenticato"] = True
@@ -163,6 +168,7 @@ except Exception as e:
 
 SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
+HUAWEI_FILE = "huawei_manuale.json"
 TZ_ITALIA = ZoneInfo("Europe/Rome")
 FABBISOGNO_CENTRO_KCAL = 1600
 
@@ -172,7 +178,7 @@ PROFILO_UTENTE = """
 - Obiettivo primario: Dimagrimento e riduzione del girovita (controllo cortisolo).
 - Obiettivo secondario: Miglioramento graduale del passo.
 - Frequenza corsa: Variabile in base al recupero fisico e allo stress.
-- Fonte dati attivita e salute: Solo Garmin Connect.
+- Fonte dati attivita e salute: Garmin Connect e inserimento manuale Huawei (passi e stress).
 - Preferenze alimentari: Non mangia carne bianca (pollo, tacchino, coniglio).
 """
 
@@ -207,10 +213,78 @@ now_header = get_now_italia()
 st.markdown(
     f'<div class="hero-banner">'
     f'<div class="hero-title">Il mio diario atletico</div>'
-    f'<div class="hero-sub">Garmin Connect • {now_header.strftime("%d/%m/%Y")} • Ore {now_header.strftime("%H:%M")}</div>'
+    f'<div class="hero-sub">Garmin Connect &amp; Huawei Manuale • {now_header.strftime("%d/%m/%Y")} • Ore {now_header.strftime("%H:%M")}</div>'
     f'</div>',
     unsafe_allow_html=True
 )
+
+
+def carica_dati_huawei():
+    oggi_it = get_now_italia().date().isoformat()
+    if "huawei_dati_mem" in st.session_state and isinstance(st.session_state["huawei_dati_mem"], dict):
+        dati = st.session_state["huawei_dati_mem"]
+        if dati.get("data") == oggi_it:
+            return dati
+    if os.path.exists(HUAWEI_FILE):
+        try:
+            with open(HUAWEI_FILE, "r", encoding="utf-8") as f:
+                dati = json.load(f)
+                if isinstance(dati, dict) and dati.get("data") == oggi_it:
+                    st.session_state["huawei_dati_mem"] = dati
+                    return dati
+        except Exception:
+            pass
+    return {"data": oggi_it, "passi_huawei": None, "stress_huawei": None}
+
+
+def salva_dati_huawei(passi, stress):
+    oggi_it = get_now_italia().date().isoformat()
+    dati = {
+        "data": oggi_it,
+        "passi_huawei": int(passi),
+        "stress_huawei": int(stress)
+    }
+    st.session_state["huawei_dati_mem"] = dati
+    try:
+        with open(HUAWEI_FILE, "w", encoding="utf-8") as f:
+            json.dump(dati, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+    return dati
+
+
+def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
+    if not isinstance(huawei_dati, dict):
+        return dati_dict
+    passi_hw = huawei_dati.get("passi_huawei")
+    stress_hw = huawei_dati.get("stress_huawei")
+    if passi_hw is not None or stress_hw is not None:
+        dati_dict["dati_huawei_manuali"] = huawei_dati
+        salute = dati_dict.get("dati_giornata_analizzata")
+        if not isinstance(salute, dict):
+            salute = {}
+        if passi_hw is not None:
+            salute["passi_huawei_manuali"] = int(passi_hw)
+        if stress_hw is not None:
+            salute["stress_huawei_manuale"] = int(stress_hw)
+        dati_dict["dati_giornata_analizzata"] = salute
+    return dati_dict
+
+
+def aggiorna_analisi_con_dati_locali():
+    if st.session_state.get('dati_json_correnti'):
+        try:
+            dati_dict = json.loads(st.session_state['dati_json_correnti'])
+            misure = carica_misure()
+            dati_dict["peso_comunicato_stamattina_kg"] = misure[0].get("peso_kg") if misure else "N/D"
+            dati_dict["misure_corporee_attuali"] = misure[0] if misure else "Nessuna misura registrata"
+            dati_dict["storico_peso_e_misure_corporee"] = misure[:15]
+            dati_dict = applica_dati_huawei_a_pacchetto(dati_dict, carica_dati_huawei())
+            nuovo_json = json.dumps(dati_dict, ensure_ascii=False)
+            st.session_state['dati_json_correnti'] = nuovo_json
+            st.session_state['ultima_analisi'] = analyze_complete_day(nuovo_json)
+        except Exception:
+            pass
 
 
 @st.cache_resource
@@ -317,21 +391,6 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggio
     bf_da_inviare = massa_grassa if aggiorna_cm else None
     ok_garmin, msg_garmin = invia_peso_a_garmin(round(float(peso), 1), bf_da_inviare)
     return storico, ok_garmin, msg_garmin
-
-
-def aggiorna_analisi_con_misure():
-    if st.session_state.get('dati_json_correnti'):
-        try:
-            dati_dict = json.loads(st.session_state['dati_json_correnti'])
-            misure = carica_misure()
-            dati_dict["peso_comunicato_stamattina_kg"] = misure[0].get("peso_kg") if misure else "N/D"
-            dati_dict["misure_corporee_attuali"] = misure[0] if misure else "Nessuna misura registrata"
-            dati_dict["storico_peso_e_misure_corporee"] = misure[:15]
-            nuovo_json = json.dumps(dati_dict, ensure_ascii=False)
-            st.session_state['dati_json_correnti'] = nuovo_json
-            st.session_state['ultima_analisi'] = analyze_complete_day(nuovo_json)
-        except Exception:
-            pass
 
 
 def get_recent_runs(client, limit=60):
@@ -586,6 +645,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
         "confronto_mensile_corse": build_monthly_summary(all_runs) if all_runs else [],
         "storico_peso_e_misure_corporee": misure[:15]
     }
+    applica_dati_huawei_a_pacchetto(pacchetto, carica_dati_huawei())
     return json.dumps(pacchetto, ensure_ascii=False)
 
 
@@ -627,6 +687,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, giorn
         "ultimi_7_giorni_passi_e_stress": passi_7gg,
         "storico_peso_e_misure_corporee": misure[:15]
     }
+    applica_dati_huawei_a_pacchetto(pacchetto, carica_dati_huawei())
     return json.dumps(pacchetto, ensure_ascii=False), False
 
 
@@ -684,8 +745,8 @@ def render_led(titolo, colore, descrizione):
         f'padding:14px;display:flex;align-items:center;gap:12px;height:100%;opacity:1;">'
         f'<div style="width:16px;height:16px;min-width:16px;'
         f'border-radius:50%;background-color:{luce};">'
-        f'</div><div><b style="color:#111827;font-size:14px;">{titolo}</b><br>'
-        f'<span style="font-size:12.5px;color:#1f2937;">{descrizione}</span></div></div>'
+        f'</div><div><b style="color:#0f172a;font-size:14px;">{titolo}</b><br>'
+        f'<span style="font-size:12.5px;color:#1e293b;">{descrizione}</span></div></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -703,13 +764,13 @@ def render_batteria_stress(colore, descrizione):
         f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:10px;'
         f'padding:14px;height:100%;opacity:1;">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
-        f'<b style="color:#111827;font-size:14px;">Batteria Stress</b>'
+        f'<b style="color:#0f172a;font-size:14px;">Batteria Stress</b>'
         f'<span style="font-size:12px;font-weight:700;color:{luce};">{perc_txt}</span></div>'
         f'<div style="display:flex;align-items:center;margin-bottom:8px;">'
         f'<div style="width:100%;height:18px;border:1.5px solid #475569;border-radius:5px;padding:2px;background-color:#f8fafc;">'
         f'<div style="width:{livello};height:100%;background-color:{luce};border-radius:2px;"></div></div>'
         f'<div style="width:4px;height:8px;background-color:#475569;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
-        f'<span style="font-size:12.5px;color:#1f2937;">{descrizione}</span></div>'
+        f'<span style="font-size:12.5px;color:#1e293b;">{descrizione}</span></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -749,7 +810,7 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "FONTE DATI: Usa esclusivamente i dati di Garmin Connect e le misure corporee registrate.\n"
+        "FONTE DATI: Usa i dati di Garmin Connect, i dati inseriti manualmente da Huawei (se presenti) e le misure corporee registrate.\n"
         "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'.\n"
     )
 
@@ -781,7 +842,7 @@ def analyze_complete_day(dati_json):
         "TERMOMETRO_STRESS: [VERDE, GIALLO o ROSSO]\n"
         "CONSIGLIO_POST_CORSA: [Se ha_corso_oggi e True, scrivi qui in 2 frasi cosa mangiare subito dopo la corsa appena terminata; altrimenti scrivi NESSUNO]\n\n"
         "Scrivi l'analisi seguendo questi 4 punti:\n"
-        "1. **Attivita Garmin, Calorie Attive e Stato di Oggi:**\n"
+        "1. **Attivita Garmin / Huawei, Calorie Attive e Stato di Oggi:**\n"
         "2. **Peso Mattutino, Misure Corporee e Bilancio di Ieri:**\n"
         "3. **Cosa Mangiare (Pranzo o Cena) e Obiettivo Movimento:**\n"
         "4. **Prossima Corsa (Quando e Ritmo):**"
@@ -849,10 +910,48 @@ def avvia_app():
         peso_att_label = f"{peso_default} kg"
         addome_att_label = f"{ultima_misura.get('addome_cm')} cm" if ultima_misura.get('addome_cm') else "N/D"
 
+        huawei_oggi = carica_dati_huawei()
+        passi_hw_default = int(huawei_oggi.get("passi_huawei") or 0)
+        stress_hw_default = int(huawei_oggi.get("stress_huawei") or 30)
+
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#111827;">Peso da segnare su Garmin Connect</div>'
-            '<div style="font-size:13px;color:#1f2937;margin-top:2px;">Inserisci il peso di oggi e invialo direttamente a Garmin Connect.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Huawei — Inserimento Manuale Passi e Stress</div>'
+            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Inserisci a mano i passi quotidiani e il livello di stress rilevati su Huawei.</div>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+        with st.form("form_huawei_manuale", clear_on_submit=False):
+            c_hw1, c_hw2 = st.columns(2)
+            with c_hw1:
+                in_passi_huawei = st.number_input(
+                    "Passi quotidiani Huawei",
+                    min_value=0,
+                    max_value=100000,
+                    value=passi_hw_default,
+                    step=100,
+                    key="input_passi_huawei_manuale"
+                )
+            with c_hw2:
+                in_stress_huawei = st.number_input(
+                    "Stress Huawei (1-100)",
+                    min_value=1,
+                    max_value=100,
+                    value=stress_hw_default,
+                    step=1,
+                    key="input_stress_huawei_manuale"
+                )
+            salva_hw = st.form_submit_button("Salva Passi e Stress Huawei", type="primary")
+        if salva_hw:
+            with st.spinner("Salvataggio dati Huawei e aggiornamento analisi..."):
+                salva_dati_huawei(in_passi_huawei, in_stress_huawei)
+                aggiorna_analisi_con_dati_locali()
+                st.success(f"Salvati dati Huawei: {int(in_passi_huawei)} passi • Stress {int(in_stress_huawei)}.")
+
+        st.markdown(
+            '<div class="card-box">'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Peso da segnare su Garmin Connect</div>'
+            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Inserisci il peso di oggi e invialo direttamente a Garmin Connect.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -871,7 +970,7 @@ def avvia_app():
             if st.button("Segna su Garmin Connect", type="primary", key="btn_segna_peso_garmin"):
                 with st.spinner("Invio del peso a Garmin Connect..."):
                     storico_misure, ok_g, msg_g = salva_registrazione_corporea(peso_rapido, aggiorna_cm=False)
-                    aggiorna_analisi_con_misure()
+                    aggiorna_analisi_con_dati_locali()
                     if ok_g:
                         st.success(f"Peso {round(peso_rapido, 1)} kg salvato. {msg_g}")
                     else:
@@ -888,7 +987,7 @@ def avvia_app():
             if st.button("Salva solo Peso (App + Garmin Connect)", type="primary"):
                 with st.spinner("Salvataggio peso e aggiornamento analisi coach..."):
                     storico_misure, ok_g, msg_g = salva_registrazione_corporea(in_peso, aggiorna_cm=False)
-                    aggiorna_analisi_con_misure()
+                    aggiorna_analisi_con_dati_locali()
                     st.success(f"Peso di oggi ({round(in_peso, 1)} kg) salvato.")
                     if ok_g:
                         st.info(msg_g)
@@ -919,7 +1018,7 @@ def avvia_app():
                     storico_misure, ok_g, msg_g = salva_registrazione_corporea(
                         in_peso, in_addome, in_vita, in_collo, aggiorna_cm=True
                     )
-                    aggiorna_analisi_con_misure()
+                    aggiorna_analisi_con_dati_locali()
                     st.success("Peso e nuove misure salvati.")
                     if ok_g:
                         st.info(msg_g)
@@ -956,7 +1055,7 @@ def avvia_app():
                     if isinstance(dati_ripristinati, list):
                         st.session_state["storico_misure_mem"] = dati_ripristinati
                         storico_misure = dati_ripristinati
-                        aggiorna_analisi_con_misure()
+                        aggiorna_analisi_con_dati_locali()
                         st.success("Backup ripristinato.")
                     else:
                         st.error("Il file deve contenere una lista di misurazioni.")
@@ -965,8 +1064,8 @@ def avvia_app():
 
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#111827;">Garmin Connect — Dati di Oggi e Storico Corse</div>'
-            '<div style="font-size:13px;color:#1f2937;margin-top:2px;">Aggiorna i dati giornalieri da Garmin oppure apri l\'archivio delle uscite.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Garmin Connect — Dati di Oggi e Storico Corse</div>'
+            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Aggiorna i dati giornalieri da Garmin oppure apri l\'archivio delle uscite.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -993,8 +1092,8 @@ def avvia_app():
 
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#111827;">Fine Giornata</div>'
-            '<div style="font-size:13px;color:#1f2937;margin-top:2px;">Chiudi la giornata con i dati Garmin e calcola il peso previsto per domattina.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Fine Giornata</div>'
+            '<div style="font-size:13px;color:#1e293b;margin-top:2px;">Chiudi la giornata con i dati Garmin e calcola il peso previsto per domattina.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1030,10 +1129,17 @@ def avvia_app():
             ha_corso = st.session_state.get('corsa_oggi_trovata', False)
             cal_att = int(to_float_sicuro(s_oggi.get("calorie_attive"), 0))
             passi_att = int(to_float_sicuro(s_oggi.get("passi_totali"), 0))
+            hw_curr = carica_dati_huawei()
+            hw_txt = ""
+            if hw_curr.get("passi_huawei") is not None or hw_curr.get("stress_huawei") is not None:
+                hw_txt = (
+                    f" • Huawei: {hw_curr.get('passi_huawei', 'N/D')} passi / "
+                    f"stress {hw_curr.get('stress_huawei', 'N/D')}"
+                )
             riepilogo_txt = (
                 f"Oggi {oggi_str_display} — Ore {ora_attuale_str} • "
                 f"Passi Garmin: {passi_att} • "
-                f"Calorie attive Garmin: {cal_att} kcal • "
+                f"Calorie attive Garmin: {cal_att} kcal{hw_txt} • "
                 f"Corsa oggi: {'Si (Garmin)' if ha_corso else 'No'}"
             )
             st.markdown(f'<div class="badge-info">{riepilogo_txt}</div>', unsafe_allow_html=True)
@@ -1085,7 +1191,7 @@ def avvia_app():
                 )
             else:
                 st.markdown(
-                    '<div class="badge-info">Modalita attiva: Solo Garmin Connect</div>',
+                    '<div class="badge-info">Modalita attiva: Garmin Connect + Huawei Manuale</div>',
                     unsafe_allow_html=True
                 )
 
@@ -1129,7 +1235,7 @@ def avvia_app():
         if st.session_state.get('salute_oggi') or st.session_state.get('runs'):
             st.markdown("---")
             st.markdown("### Chiedi al tuo Dietologo Sportivo & Coach")
-            domanda = st.text_input("Fai una domanda su Garmin, peso, misure, calorie, stress o corsa:")
+            domanda = st.text_input("Fai una domanda su Garmin, Huawei, peso, misure, calorie, stress o corsa:")
             if st.button("Invia domanda al Coach", type="primary"):
                 if domanda.strip():
                     with st.spinner("Risposta in corso..."):
