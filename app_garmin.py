@@ -253,7 +253,7 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggio
         addome_val = to_float_sicuro(precedente.get("addome_cm"), 90.0)
         vita_val = to_float_sicuro(precedente.get("vita_cm"), 86.0)
 
-        def get_recent_runs(client, limit=60):
+def get_recent_runs(client, limit=60):
     activities = client.get_activities(0, limit)
     out = []
     for act in activities:
