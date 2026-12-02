@@ -193,6 +193,8 @@ TZ_ITALIA = ZoneInfo("Europe/Rome")
 FABBISOGNO_CENTRO_KCAL = 1600
 DEFICIT_DEFAULT_KCAL = 400
 ALTEZZA_CM = 166.0
+ETA_ATLETA = 49
+IS_UOMO = True
 
 PROFILO_UTENTE = """
 - Sesso ed eta: Uomo, 49 anni
@@ -421,22 +423,19 @@ def carica_misure():
     return []
 
 
-def calcola_massa_grassa(addome_cm, collo_cm, altezza_cm=ALTEZZA_CM):
-    """Stima antropometrica US Navy per uomo (misure in cm convertite in pollici)."""
+def calcola_massa_grassa(peso_kg, altezza_cm=ALTEZZA_CM, eta=ETA_ATLETA, is_uomo=IS_UOMO):
+    """Stima statistica della massa grassa su base BMI, eta e sesso."""
     try:
-        add_val = to_float_sicuro(addome_cm, None)
-        col_val = to_float_sicuro(collo_cm, None)
-        alt_val = to_float_sicuro(altezza_cm, None)
-        if add_val is None or col_val is None or alt_val is None:
+        p = to_float_sicuro(peso_kg, None)
+        h_cm = to_float_sicuro(altezza_cm, None)
+        eta_val = to_float_sicuro(eta, ETA_ATLETA)
+        if p is None or h_cm is None or p <= 0 or h_cm <= 50:
             return None
-        if add_val <= col_val or col_val <= 15.0 or alt_val <= 100.0:
-            return None
-        diff_in = (add_val - col_val) / 2.54
-        alt_in = alt_val / 2.54
-        if diff_in <= 0 or alt_in <= 0:
-            return None
-        bf = 495.0 / (1.0324 - 0.19077 * math.log10(diff_in) + 0.15456 * math.log10(alt_in)) - 450.0
-        if bf < 3.0 or bf > 60.0:
+        h_m = h_cm / 100.0
+        bmi = p / (h_m * h_m)
+        fattore_sesso = 1.0 if is_uomo else 0.0
+        bf = (1.20 * bmi) + (0.23 * eta_val) - (10.8 * fattore_sesso) - 5.4
+        if bf < 3.0 or bf > 65.0:
             return None
         return round(bf, 1)
     except Exception:
@@ -457,7 +456,7 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, regis
     else:
         data_cm = precedente.get("data_rilevazione_cm")
 
-    massa_grassa = calcola_massa_grassa(addome_val, collo_val, ALTEZZA_CM)
+    massa_grassa = calcola_massa_grassa(peso, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
 
     nuovo_record = {
         "data": oggi_it,
@@ -479,7 +478,7 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, regis
         pass
 
     if invia_garmin:
-        bf_da_inviare = massa_grassa if (registra_cm and massa_grassa is not None) else None
+        bf_da_inviare = massa_grassa if massa_grassa is not None else None
         ok_garmin, msg_garmin = invia_peso_a_garmin(round(float(peso), 2), bf_da_inviare)
     else:
         ok_garmin, msg_garmin = True, "Salvato per Garmin e Huawei."
@@ -1063,7 +1062,7 @@ def avvia_app():
         addome_reale = to_float_sicuro(ultima_misura.get("addome_cm"), None)
         vita_reale = to_float_sicuro(ultima_misura.get("vita_cm"), None)
         collo_reale = to_float_sicuro(ultima_misura.get("collo_cm"), None)
-        bf_stima_att = calcola_massa_grassa(addome_reale, collo_reale, ALTEZZA_CM)
+        bf_stima_att = calcola_massa_grassa(peso_default, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
 
         huawei_oggi = carica_dati_huawei()
         calorie_hw_default = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0)
@@ -1071,12 +1070,11 @@ def avvia_app():
 
         # 1. UNICA MASCHERA PESO E MISURE DEL CORPO (GARMIN + HUAWEI)
         addome_txt = f"{addome_reale} cm" if addome_reale is not None else "non rilevato"
-        collo_txt = f"{collo_reale} cm" if collo_reale is not None else "non rilevato"
-        bf_txt = f"{bf_stima_att}%" if bf_stima_att is not None else "inserisci collo e addome"
+        bf_txt = f"{bf_stima_att}%" if bf_stima_att is not None else "N/D"
         st.markdown(
             '<div class="card-box">'
             '<div style="font-weight:700;font-size:15px;color:#0f172a;">1. Peso e Misure del Corpo (Garmin &amp; Huawei)</div>'
-            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Ultimo: <b>{peso_default:.2f} kg</b> • Addome: <b>{addome_txt}</b> • Collo: <b>{collo_txt}</b> • Stima massa grassa: <b>{bf_txt}</b></div>'
+            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Ultimo: <b>{peso_default:.2f} kg</b> • Addome: <b>{addome_txt}</b> • Stima massa grassa (BMI/età): <b>{bf_txt}</b></div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1128,7 +1126,7 @@ def avvia_app():
                 st.warning(msg_g)
 
         with st.expander("Storico, grafico e backup peso/misure", expanded=False):
-            st.caption("La stima della massa grassa usa la formula US Navy per uomo (addome, collo e altezza in pollici) ed è solo indicativa; richiede sia l'addome sia il collo reali.")
+            st.caption("La stima della massa grassa usa il calcolo statistico basato su BMI, età (49 anni) e sesso (166 cm) ed è solo indicativa.")
             if storico_misure:
                 if len(storico_misure) >= 2:
                     st.markdown("**Andamento Peso (kg):**")
