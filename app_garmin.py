@@ -62,7 +62,6 @@ st.markdown("""
     margin-top: 4px;
 }
 
-/* Pulsanti principali (teatro/smeraldo professionale, testo bianco, senza rettangoli interni) */
 div.stButton > button,
 div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
@@ -91,7 +90,6 @@ div[data-testid="stFormSubmitButton"] > button * {
     outline: none !important;
 }
 
-/* Pulsanti secondari (ardesia chiaro, testo scuro, senza rettangoli interni) */
 div[data-testid="stButton"] button[kind="secondary"],
 div.stButton > button[kind="secondary"] {
     background-color: #e2e8f0 !important;
@@ -210,7 +208,7 @@ PROFILO_UTENTE = """
 - Obiettivo primario: Dimagrimento e riduzione del girovita (controllo cortisolo).
 - Obiettivo secondario: Miglioramento graduale del passo.
 - Frequenza corsa: Variabile in base al recupero fisico e allo stress.
-- Fonte dati attivita e salute: Garmin Connect e inserimento manuale Huawei (calorie e stress).
+- Fonte dati attivita e salute: Garmin Connect e dati manuali/smartwatch Huawei (peso, misure, calorie e stress).
 - Preferenze alimentari: Non mangia carne bianca (pollo, tacchino, coniglio).
 """
 
@@ -245,7 +243,7 @@ now_header = get_now_italia()
 st.markdown(
     f'<div class="hero-banner">'
     f'<div class="hero-title">Il mio diario atletico</div>'
-    f'<div class="hero-sub">Garmin Connect &amp; Huawei Manuale • {now_header.strftime("%d/%m/%Y")} • Ore {now_header.strftime("%H:%M")}</div>'
+    f'<div class="hero-sub">Garmin &amp; Huawei • {now_header.strftime("%d/%m/%Y")} • Ore {now_header.strftime("%H:%M")}</div>'
     f'</div>',
     unsafe_allow_html=True
 )
@@ -316,7 +314,8 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     return dati_dict
 
 
-def aggiorna_analisi_con_dati_locali():
+def sincronizza_json_locale_veloce():
+    """Aggiorna solo il JSON in sessione senza chiamare Gemini (evita attese lunghe al salvataggio)."""
     if st.session_state.get('dati_json_correnti'):
         try:
             dati_dict = json.loads(st.session_state['dati_json_correnti'])
@@ -325,9 +324,7 @@ def aggiorna_analisi_con_dati_locali():
             dati_dict["misure_corporee_attuali"] = misure[0] if misure else "Nessuna misura registrata"
             dati_dict["storico_peso_e_misure_corporee"] = misure[:15]
             dati_dict = applica_dati_huawei_a_pacchetto(dati_dict, carica_dati_huawei())
-            nuovo_json = json.dumps(dati_dict, ensure_ascii=False)
-            st.session_state['dati_json_correnti'] = nuovo_json
-            st.session_state['ultima_analisi'] = analyze_complete_day(nuovo_json)
+            st.session_state['dati_json_correnti'] = json.dumps(dati_dict, ensure_ascii=False)
         except Exception:
             pass
 
@@ -366,9 +363,9 @@ def invia_peso_a_garmin(peso_kg, massa_grassa_perc=None):
                 unitKey="kg",
                 timestamp=timestamp_str
             )
-        return True, "Peso segnato su Garmin Connect."
+        return True, "Inviato anche a Garmin Connect."
     except Exception as e:
-        return False, f"Salvato nell'app, ma errore invio a Garmin Connect: {e}"
+        return False, f"Salvato nell'app, ma errore invio Garmin: {e}"
 
 
 def carica_misure():
@@ -397,7 +394,7 @@ def calcola_massa_grassa(addome_cm, collo_cm, altezza_cm=166):
         return "N/D"
 
 
-def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggiorna_cm=False):
+def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggiorna_cm=False, invia_garmin=True):
     storico = carica_misure()
     oggi_it = get_now_italia().date().isoformat()
     precedente = storico[0] if storico and isinstance(storico[0], dict) else {}
@@ -433,8 +430,11 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, aggio
     except Exception:
         pass
 
-    bf_da_inviare = massa_grassa if aggiorna_cm else None
-    ok_garmin, msg_garmin = invia_peso_a_garmin(round(float(peso), 1), bf_da_inviare)
+    if invia_garmin:
+        bf_da_inviare = massa_grassa if aggiorna_cm else None
+        ok_garmin, msg_garmin = invia_peso_a_garmin(round(float(peso), 1), bf_da_inviare)
+    else:
+        ok_garmin, msg_garmin = True, "Salvato per Garmin e Huawei."
     return storico, ok_garmin, msg_garmin
 
 
@@ -672,7 +672,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
     passi_7 = st.session_state.get('passi_7gg') or get_last_7_days_steps(client)
 
     pacchetto = {
-        "fonte_salute_attiva": "Garmin Connect",
+        "fonte_salute_attiva": "Garmin Connect + Huawei",
         "giornata_conclusa_vado_a_letto": giornata_conclusa,
         "peso_comunicato_stamattina_kg": peso_mattina,
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
@@ -717,7 +717,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_3_corse, giorn
     peso_mattina = misure[0].get("peso_kg") if misure else "N/D"
 
     pacchetto = {
-        "fonte_salute_attiva": "Garmin Connect",
+        "fonte_salute_attiva": "Garmin Connect + Huawei",
         "giornata_conclusa_vado_a_letto": giornata_conclusa,
         "peso_comunicato_stamattina_kg": peso_mattina,
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
@@ -855,7 +855,7 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "FONTE DATI: Usa i dati di Garmin Connect, i dati inseriti manualmente da Huawei (calorie e stress, se presenti) e le misure corporee registrate.\n"
+        "FONTE DATI: Usa i dati di Garmin Connect, i dati inseriti per Huawei (calorie e stress, se presenti) e le misure corporee registrate.\n"
         "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'.\n"
     )
 
@@ -951,92 +951,70 @@ def avvia_app():
 
         storico_misure = carica_misure()
         ultima_misura = storico_misure[0] if storico_misure and isinstance(storico_misure[0], dict) else {}
-        peso_default = ultima_misura.get("peso_kg") or 77.0
-        peso_att_label = f"{peso_default} kg"
-        addome_att_label = f"{ultima_misura.get('addome_cm')} cm" if ultima_misura.get('addome_cm') else "N/D"
+        peso_default = to_float_sicuro(ultima_misura.get("peso_kg"), 77.0)
+        addome_default = to_float_sicuro(ultima_misura.get("addome_cm"), 90.0)
+        vita_default = to_float_sicuro(ultima_misura.get("vita_cm"), 86.0)
+        collo_default = to_float_sicuro(ultima_misura.get("collo_cm"), 39.0)
+        bf_stima_att = calcola_massa_grassa(addome_default, collo_default, 166)
 
         huawei_oggi = carica_dati_huawei()
         calorie_hw_default = int(huawei_oggi.get("calorie_huawei") or 0)
         stress_hw_default = int(huawei_oggi.get("stress_huawei") or 30)
 
-        # 1. PESO SU GARMIN CONNECT
+        # 1. UNICA MASCHERA PESO E MISURE DEL CORPO (GARMIN + HUAWEI)
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">1. Peso su Garmin Connect</div>'
-            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci il peso di oggi e invialo direttamente a Garmin Connect.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">1. Peso e Misure del Corpo (Garmin &amp; Huawei)</div>'
+            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Ultimo: <b>{peso_default} kg</b> • Addome: <b>{addome_default} cm</b> • Grasso stimato: <b>{bf_stima_att}%</b></div>'
             '</div>',
             unsafe_allow_html=True
         )
-        col_p1, col_p2 = st.columns([1, 1])
-        with col_p1:
-            peso_rapido = st.number_input(
-                "Peso (kg)",
-                min_value=40.0,
-                max_value=150.0,
-                value=to_float_sicuro(peso_default, 77.0),
-                step=0.1,
-                key="input_peso_garmin_diretto"
-            )
-        with col_p2:
-            st.markdown("<div style='height:26px;'></div>", unsafe_allow_html=True)
-            if st.button("Segna su Garmin Connect", type="primary", key="btn_segna_peso_garmin"):
-                with st.spinner("Invio del peso a Garmin Connect..."):
-                    storico_misure, ok_g, msg_g = salva_registrazione_corporea(peso_rapido, aggiorna_cm=False)
-                    aggiorna_analisi_con_dati_locali()
-                    if ok_g:
-                        st.success(f"Peso {round(peso_rapido, 1)} kg salvato. {msg_g}")
-                    else:
-                        st.warning(msg_g)
-
-        with st.expander(f"Misure corporee e storico (Ultimo: {peso_att_label} • Addome: {addome_att_label})", expanded=False):
-            in_peso = st.number_input(
-                "Peso (kg)",
-                min_value=40.0,
-                max_value=150.0,
-                value=to_float_sicuro(peso_default, 77.0),
-                step=0.1
-            )
-            if st.button("Salva solo Peso (App + Garmin Connect)", type="primary"):
-                with st.spinner("Salvataggio peso e aggiornamento analisi coach..."):
-                    storico_misure, ok_g, msg_g = salva_registrazione_corporea(in_peso, aggiorna_cm=False)
-                    aggiorna_analisi_con_dati_locali()
-                    st.success(f"Peso di oggi ({round(in_peso, 1)} kg) salvato.")
-                    if ok_g:
-                        st.info(msg_g)
-                    else:
-                        st.warning(msg_g)
-
-            st.markdown("---")
-            st.caption("Compila i centimetri solo nei giorni in cui prendi le misure:")
-            c_m1, c_m2, c_m3 = st.columns(3)
-            with c_m1:
-                in_addome = st.number_input(
+        with st.form("form_peso_misure_unificato", clear_on_submit=False):
+            c_pm1, c_pm2 = st.columns(2)
+            with c_pm1:
+                in_peso_uni = st.number_input(
+                    "Peso (kg)", min_value=40.0, max_value=150.0,
+                    value=peso_default, step=0.1
+                )
+            with c_pm2:
+                in_addome_uni = st.number_input(
                     "Addome (cm)", min_value=50.0, max_value=160.0,
-                    value=to_float_sicuro(ultima_misura.get("addome_cm"), 90.0), step=0.5
+                    value=addome_default, step=0.5
                 )
-            with c_m2:
-                in_vita = st.number_input(
+
+            c_pm3, c_pm4 = st.columns(2)
+            with c_pm3:
+                in_vita_uni = st.number_input(
                     "Vita (cm)", min_value=50.0, max_value=160.0,
-                    value=to_float_sicuro(ultima_misura.get("vita_cm"), 86.0), step=0.5
+                    value=vita_default, step=0.5
                 )
-            with c_m3:
-                in_collo = st.number_input(
+            with c_pm4:
+                in_collo_uni = st.number_input(
                     "Collo (cm)", min_value=25.0, max_value=60.0,
-                    value=to_float_sicuro(ultima_misura.get("collo_cm"), 39.0), step=0.5
+                    value=collo_default, step=0.5
                 )
 
-            if st.button("Salva Peso + Nuove Misure (App + Garmin Connect)", type="primary"):
-                with st.spinner("Salvataggio misure e aggiornamento analisi coach..."):
-                    storico_misure, ok_g, msg_g = salva_registrazione_corporea(
-                        in_peso, in_addome, in_vita, in_collo, aggiorna_cm=True
-                    )
-                    aggiorna_analisi_con_dati_locali()
-                    st.success("Peso e nuove misure salvati.")
-                    if ok_g:
-                        st.info(msg_g)
-                    else:
-                        st.warning(msg_g)
+            invia_a_garmin_check = st.checkbox("Invia peso/misure anche a Garmin Connect", value=True)
+            salva_pm = st.form_submit_button("Salva Peso e Misure", type="primary")
 
+        if salva_pm:
+            cm_modificati = (
+                round(in_addome_uni, 1) != round(addome_default, 1)
+                or round(in_vita_uni, 1) != round(vita_default, 1)
+                or round(in_collo_uni, 1) != round(collo_default, 1)
+            )
+            storico_misure, ok_g, msg_g = salva_registrazione_corporea(
+                in_peso_uni, in_addome_uni, in_vita_uni, in_collo_uni,
+                aggiorna_cm=cm_modificati,
+                invia_garmin=invia_a_garmin_check
+            )
+            sincronizza_json_locale_veloce()
+            if ok_g:
+                st.success(f"Salvato ({round(in_peso_uni, 1)} kg). {msg_g}")
+            else:
+                st.warning(msg_g)
+
+        with st.expander("Storico, grafico e backup peso/misure", expanded=False):
             if storico_misure:
                 if len(storico_misure) >= 2:
                     st.markdown("**Andamento Peso (kg) e Addome (cm):**")
@@ -1051,7 +1029,7 @@ def avvia_app():
                     if dati_grafico:
                         st.line_chart(dati_grafico)
 
-                st.markdown("**Storico peso e misure (ultimi 10):**")
+                st.markdown("**Ultimi 10 inserimenti:**")
                 st.dataframe(storico_misure[:10], use_container_width=True)
                 st.download_button(
                     label="Scarica backup misure (misure.json)",
@@ -1059,6 +1037,8 @@ def avvia_app():
                     file_name="misure.json",
                     mime="application/json"
                 )
+            else:
+                st.caption("Nessuna misurazione salvata finora.")
 
             file_caricato = st.file_uploader("Ripristina backup (misure.json)", type=["json"])
             if file_caricato is not None:
@@ -1067,47 +1047,47 @@ def avvia_app():
                     if isinstance(dati_ripristinati, list):
                         st.session_state["storico_misure_mem"] = dati_ripristinati
                         storico_misure = dati_ripristinati
-                        aggiorna_analisi_con_dati_locali()
+                        sincronizza_json_locale_veloce()
                         st.success("Backup ripristinato.")
                     else:
                         st.error("Il file deve contenere una lista di misurazioni.")
                 except Exception:
                     st.error("File non valido.")
 
-        # 2. SCHERMATA HUAWEI (CALORIE SMARTWATCH E STRESS)
+        # 2. UNICA MASCHERA CALORIE E STRESS
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">2. Huawei — Calorie Smartwatch e Stress</div>'
-            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci manualmente le calorie conteggiate dallo smartwatch e il livello di stress.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">2. Calorie e Stress</div>'
+            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci calorie (kcal) e livello di stress (1-100) per aggiornare subito il diario Huawei/Garmin.</div>'
             '</div>',
             unsafe_allow_html=True
         )
-        with st.form("form_huawei_manuale", clear_on_submit=False):
-            c_hw1, c_hw2 = st.columns(2)
-            with c_hw1:
-                in_calorie_huawei = st.number_input(
-                    "Calorie Huawei (kcal)",
+        with st.form("form_calorie_stress_unificato", clear_on_submit=False):
+            c_cs1, c_cs2 = st.columns(2)
+            with c_cs1:
+                in_calorie_uni = st.number_input(
+                    "Calorie (kcal)",
                     min_value=0,
                     max_value=15000,
                     value=calorie_hw_default,
                     step=10,
-                    key="input_calorie_huawei_manuale"
+                    key="input_calorie_unificato"
                 )
-            with c_hw2:
-                in_stress_huawei = st.number_input(
-                    "Stress Huawei (1-100)",
+            with c_cs2:
+                in_stress_uni = st.number_input(
+                    "Stress (1-100)",
                     min_value=1,
                     max_value=100,
                     value=stress_hw_default,
                     step=1,
-                    key="input_stress_huawei_manuale"
+                    key="input_stress_unificato"
                 )
-            salva_hw = st.form_submit_button("Salva Calorie e Stress Huawei", type="primary")
-        if salva_hw:
-            with st.spinner("Salvataggio dati Huawei e aggiornamento analisi..."):
-                salva_dati_huawei(in_calorie_huawei, in_stress_huawei)
-                aggiorna_analisi_con_dati_locali()
-                st.success(f"Salvati dati Huawei: {int(in_calorie_huawei)} kcal • Stress {int(in_stress_huawei)}.")
+            salva_cs = st.form_submit_button("Salva Calorie e Stress", type="primary")
+
+        if salva_cs:
+            salva_dati_huawei(in_calorie_uni, in_stress_uni)
+            sincronizza_json_locale_veloce()
+            st.success(f"Salvato: {int(in_calorie_uni)} kcal • Stress {int(in_stress_uni)}.")
 
         # 3. SCHERMATA GARMIN CONNECT
         st.markdown(
