@@ -396,7 +396,7 @@ def calcola_massa_grassa(addome_cm, collo_cm, altezza_cm=ALTEZZA_CM):
         bf = 495.0 / (1.0324 - 0.19077 * math.log10(diff_in) + 0.15456 * math.log10(alt_in)) - 450.0
         if bf < 2.0 or bf > 65.0:
             return None
-        return round(bf, 1)
+        return round(bf, 2)
     except Exception:
         return None
 
@@ -419,7 +419,7 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, regis
 
     nuovo_record = {
         "data": oggi_it,
-        "peso_kg": round(float(peso), 1),
+        "peso_kg": round(float(peso), 2),
         "addome_cm": round(addome_val, 1) if addome_val is not None else None,
         "vita_cm": round(vita_val, 1) if vita_val is not None else None,
         "collo_cm": round(collo_val, 1) if collo_val is not None else None,
@@ -438,7 +438,7 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, regis
 
     if invia_garmin:
         bf_da_inviare = massa_grassa if (registra_cm and massa_grassa is not None) else None
-        ok_garmin, msg_garmin = invia_peso_a_garmin(round(float(peso), 1), bf_da_inviare)
+        ok_garmin, msg_garmin = invia_peso_a_garmin(round(float(peso), 2), bf_da_inviare)
     else:
         ok_garmin, msg_garmin = True, "Salvato per Garmin e Huawei."
     return storico, ok_garmin, msg_garmin
@@ -1004,7 +1004,7 @@ def avvia_app():
         st.markdown(
             '<div class="card-box">'
             '<div style="font-weight:700;font-size:15px;color:#0f172a;">1. Peso e Misure del Corpo (Garmin &amp; Huawei)</div>'
-            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Ultimo: <b>{peso_default} kg</b> • Addome: <b>{addome_txt}</b> • Stima massa grassa: <b>{bf_txt}</b></div>'
+            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Ultimo: <b>{peso_default:.2f} kg</b> • Addome: <b>{addome_txt}</b> • Stima massa grassa: <b>{bf_txt}</b></div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1013,24 +1013,24 @@ def avvia_app():
             with c_pm1:
                 in_peso_uni = st.number_input(
                     "Peso (kg)", min_value=40.0, max_value=150.0,
-                    value=peso_default, step=0.1
+                    value=peso_default, step=0.1, format="%.2f"
                 )
             with c_pm2:
                 in_addome_uni = st.number_input(
                     "Addome (cm — 0 se non misurato oggi)", min_value=0.0, max_value=160.0,
-                    value=addome_reale if addome_reale is not None else 0.0, step=0.5
+                    value=addome_reale if addome_reale is not None else 0.0, step=1.0
                 )
 
             c_pm3, c_pm4 = st.columns(2)
             with c_pm3:
                 in_vita_uni = st.number_input(
                     "Vita (cm — 0 se non misurata oggi)", min_value=0.0, max_value=160.0,
-                    value=vita_reale if vita_reale is not None else 0.0, step=0.5
+                    value=vita_reale if vita_reale is not None else 0.0, step=1.0
                 )
             with c_pm4:
                 in_collo_uni = st.number_input(
                     "Collo (cm — 0 se non misurato oggi)", min_value=0.0, max_value=60.0,
-                    value=collo_reale if collo_reale is not None else 0.0, step=0.5
+                    value=collo_reale if collo_reale is not None else 0.0, step=1.0
                 )
 
             registra_cm_check = st.checkbox(
@@ -1051,7 +1051,7 @@ def avvia_app():
             )
             sincronizza_json_locale_veloce()
             if ok_g:
-                st.success(f"Salvato ({round(in_peso_uni, 1)} kg). {msg_g}")
+                st.success(f"Salvato ({in_peso_uni:.2f} kg). {msg_g}")
             else:
                 st.warning(msg_g)
 
@@ -1124,7 +1124,7 @@ def avvia_app():
                     min_value=0,
                     max_value=15000,
                     value=calorie_hw_default,
-                    step=10,
+                    step=1,
                     key="input_calorie_unificato"
                 )
             with c_cs2:
