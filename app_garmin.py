@@ -188,8 +188,10 @@ except Exception as e:
 SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
 HUAWEI_FILE = "huawei_manuale.json"
+DEFICIT_FILE = "deficit_giornaliero.json"
 TZ_ITALIA = ZoneInfo("Europe/Rome")
 FABBISOGNO_CENTRO_KCAL = 1600
+DEFICIT_DEFAULT_KCAL = 400
 ALTEZZA_CM = 166.0
 
 PROFILO_UTENTE = """
@@ -247,6 +249,34 @@ st.markdown(
     f'</div>',
     unsafe_allow_html=True
 )
+
+
+def carica_deficit():
+    if "deficit_mem" in st.session_state and st.session_state["deficit_mem"] is not None:
+        return to_int_sicuro(st.session_state["deficit_mem"], DEFICIT_DEFAULT_KCAL)
+    if os.path.exists(DEFICIT_FILE):
+        try:
+            with open(DEFICIT_FILE, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+                if isinstance(raw, dict) and raw.get("deficit_kcal") is not None:
+                    val = to_int_sicuro(raw.get("deficit_kcal"), DEFICIT_DEFAULT_KCAL)
+                    st.session_state["deficit_mem"] = val
+                    return val
+        except Exception:
+            pass
+    st.session_state["deficit_mem"] = DEFICIT_DEFAULT_KCAL
+    return DEFICIT_DEFAULT_KCAL
+
+
+def salva_deficit(deficit_kcal):
+    val = to_int_sicuro(deficit_kcal, DEFICIT_DEFAULT_KCAL)
+    st.session_state["deficit_mem"] = val
+    try:
+        with open(DEFICIT_FILE, "w", encoding="utf-8") as f:
+            json.dump({"deficit_kcal": val}, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+    return val
 
 
 def normalizza_dati_huawei(dati, oggi_it):
@@ -313,6 +343,15 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     return dati_dict
 
 
+def applica_deficit_a_pacchetto(dati_dict, deficit_kcal):
+    dati_dict["deficit_calorico_target_kcal"] = int(deficit_kcal)
+    bilancio = dati_dict.get("bilancio_garmin")
+    if isinstance(bilancio, dict):
+        bilancio["deficit_calorico_target_kcal"] = int(deficit_kcal)
+        dati_dict["bilancio_garmin"] = bilancio
+    return dati_dict
+
+
 def sincronizza_json_locale_veloce():
     if st.session_state.get('dati_json_correnti'):
         try:
@@ -322,6 +361,7 @@ def sincronizza_json_locale_veloce():
             dati_dict["misure_corporee_attuali"] = misure[0] if misure else "Nessuna misura registrata"
             dati_dict["storico_peso_e_misure_corporee"] = misure[:15]
             dati_dict = applica_dati_huawei_a_pacchetto(dati_dict, carica_dati_huawei())
+            dati_dict = applica_deficit_a_pacchetto(dati_dict, carica_deficit())
             st.session_state['dati_json_correnti'] = json.dumps(dati_dict, ensure_ascii=False)
         except Exception:
             pass
@@ -637,6 +677,7 @@ def calcola_stato_garmin(salute_dict):
     passi = to_int_sicuro((salute_dict or {}).get("passi_totali"), 0)
     return {
         "centro_fabbisogno_kcal": FABBISOGNO_CENTRO_KCAL,
+        "deficit_calorico_target_kcal": carica_deficit(),
         "calorie_attive_garmin_kcal": cal_attive,
         "passi_garmin": passi,
         "fonte": "Garmin Connect"
@@ -687,6 +728,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
 
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect + Huawei",
+        "deficit_calorico_target_kcal": carica_deficit(),
         "giornata_conclusa_vado_a_letto": giornata_conclusa if is_oggi else False,
         "peso_comunicato_stamattina_kg": peso_mattina,
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
@@ -734,6 +776,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
 
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect + Huawei",
+        "deficit_calorico_target_kcal": carica_deficit(),
         "giornata_conclusa_vado_a_letto": giornata_conclusa,
         "peso_comunicato_stamattina_kg": peso_mattina,
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
@@ -898,7 +941,7 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "FONTE DATI: Usa i dati di Garmin Connect, i dati inseriti per Huawei (calorie e stress, se presenti) e le misure corporee registrate.\n"
+        "FONTE DATI: Usa i dati di Garmin Connect, i dati inseriti per Huawei (calorie e stress, se presenti), il deficit calorico impostato ('deficit_calorico_target_kcal') e le misure corporee registrate.\n"
         "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'. Se un valore non e presente, non inventarlo.\n"
         "FORMATO OBBLIGATORIO: Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (senza testo fuori dal JSON) con queste chiavi esatte:\n"
         '{"led_dimagrimento": "VERDE|GIALLO|ROSSO", "led_allenamento": "VERDE|GIALLO|ROSSO", "termometro_stress": "VERDE|GIALLO|ROSSO", "consiglio_post_corsa": "testo o NESSUNO", "analisi": "testo in Markdown"}'
@@ -969,6 +1012,32 @@ def esegui_scarico_e_analisi_oggi():
 
 def avvia_app():
     try:
+        deficit_attuale = carica_deficit()
+
+        # CONTROLLO RAPIDO DEFICIT ALL'APERTURA
+        st.markdown(
+            '<div class="card-box">'
+            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Deficit Calorico Giornaliero</div>'
+            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Deficit impostato: <b>{deficit_attuale} kcal</b> • Usa + o - per aumentarlo o ridurlo subito.</div>'
+            '</div>',
+            unsafe_allow_html=True
+        )
+        with st.form("form_deficit_rapido", clear_on_submit=False):
+            in_deficit = st.number_input(
+                "Deficit giornaliero (kcal)",
+                min_value=0,
+                max_value=2500,
+                value=deficit_attuale,
+                step=1,
+                key="input_deficit_giornaliero"
+            )
+            salva_def = st.form_submit_button("Aggiorna Deficit", type="primary")
+
+        if salva_def:
+            deficit_attuale = salva_deficit(in_deficit)
+            sincronizza_json_locale_veloce()
+            st.success(f"Deficit aggiornato a {deficit_attuale} kcal.")
+
         if not st.session_state.get('auto_caricato_oggi'):
             st.session_state['auto_caricato_oggi'] = True
             with st.spinner("Accesso effettuato! Scarico dati da Garmin Connect..."):
@@ -1189,6 +1258,7 @@ def avvia_app():
                 )
             riepilogo_txt = (
                 f"Oggi {oggi_str_display} — Ore {ora_attuale_str} • "
+                f"Deficit: {deficit_attuale} kcal • "
                 f"Passi Garmin: {passi_att} • "
                 f"Calorie attive Garmin: {cal_att} kcal{hw_txt} • "
                 f"Corsa oggi: {'Si (Garmin)' if ha_corso else 'No'}"
