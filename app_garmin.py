@@ -149,15 +149,71 @@ div.stButton > button[kind="secondary"] * {
     color: #0f172a !important;
     opacity: 1 !important;
 }
-.counter-box {
-    background-color: #ffffff !important;
-    border: 1px solid #cbd5e1;
-    border-left: 5px solid #0f766e;
-    border-radius: 12px;
-    padding: 14px 16px;
+.counter-card {
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 18px 20px;
     margin-top: 10px;
+    margin-bottom: 14px;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+.counter-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-bottom: 12px;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+.counter-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: #0f172a !important;
+}
+.counter-pill {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 11px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+}
+.counter-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 12px;
+}
+@media (max-width: 640px) {
+    .counter-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.counter-tile {
+    background-color: #f8fafc !important;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 11px 12px;
+    text-align: center;
+}
+.counter-tile-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #475569 !important;
+    margin-bottom: 4px;
+}
+.counter-tile-val {
+    font-size: 17px;
+    font-weight: 800;
+    color: #0f172a !important;
+}
+.counter-formula {
+    font-size: 12.5px;
+    color: #334155 !important;
+    background-color: #f1f5f9 !important;
+    border-radius: 10px;
+    padding: 8px 12px;
+    margin-top: 10px;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -288,8 +344,6 @@ def calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_huawei=0, calorie_
 
 def calcola_budget_pasti_giornaliero(deficit_kcal, calorie_aggiunte_kcal=0, calorie_garmin_kcal=0):
     contatore = calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_aggiunte_kcal, calorie_garmin_kcal)
-    # Se il deficit e es. 2000 e carichi 300 -> saldo_vs_1600 = -100 (mancano 100 kcal ai 1600).
-    # Se il deficit e 400 e carichi 0 -> budget cibo netto = 1200 kcal.
     if contatore["deficit_impostato_kcal"] >= TETTO_MASSIMO_KCAL:
         margine_cibo = max(0, min(TETTO_MASSIMO_KCAL, TETTO_MASSIMO_KCAL + max(0, contatore["saldo_rispetto_1600_kcal"])))
     else:
@@ -931,7 +985,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
         "corsa_effettuata": "Nessuna corsa registrata oggi",
         "ha_corso_oggi": False,
         "dati_giornata_analizzata": salute_oggi,
-        "contesto_giornata_precedente_ieri": get_yesterday_context(client, ultime_corse, data_riferimento_str=oggi_str),
+        "contesto_giorno_precedente_ieri": get_yesterday_context(client, ultime_corse, data_riferimento_str=oggi_str),
         "ultimi_7_giorni_passi_e_stress": passi_7gg,
         "storico_peso_e_misure_corporee": misure[:15]
     }
@@ -1177,39 +1231,56 @@ def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin):
     saldo_1600_str = f"{saldo_1600:+d} kcal" if saldo_1600 != 0 else "0 kcal"
 
     if saldo_1600 > 0:
-        stato_1600 = f"Superato obiettivo 1600 di +{saldo_1600} kcal"
-        colore_bordo = "#0f766e"
-        colore_badge = "#0f766e"
+        stato_1600 = f"Obiettivo 1600 superato (+{saldo_1600} kcal)"
+        accent = "#0f766e"
+        pill_bg = "#f0fdfa"
+        pill_border = "#99f6e4"
+        perc_barra = 100.0
     elif saldo_1600 == 0:
-        stato_1600 = "Obiettivo 1600 raggiunto in pari (0 kcal)"
-        colore_bordo = "#0f766e"
-        colore_badge = "#0f766e"
+        stato_1600 = "Obiettivo 1600 raggiunto (0 kcal)"
+        accent = "#0f766e"
+        pill_bg = "#f0fdfa"
+        pill_border = "#99f6e4"
+        perc_barra = 100.0
     else:
-        stato_1600 = f"Mancano {abs(saldo_1600)} kcal all'obiettivo 1600 ({saldo_1600} kcal)"
-        colore_bordo = "#b45309"
-        colore_badge = "#b45309"
+        stato_1600 = f"Mancano {abs(saldo_1600)} kcal a 1600 ({saldo_1600} kcal)"
+        accent = "#b45309"
+        pill_bg = "#fffbeb"
+        pill_border = "#fde68a"
+        perc_barra = max(0.0, min(100.0, ((TETTO_MASSIMO_KCAL + saldo_1600) / TETTO_MASSIMO_KCAL) * 100.0))
 
     st.markdown(
-        f'<div class="counter-box" style="border-left-color:{colore_bordo};">'
-        f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">'
-        f'<span style="font-weight:700;font-size:15px;color:#0f172a;">Contatore Calorie Caricate vs Deficit &amp; Obiettivo 1600</span>'
-        f'<span style="font-weight:700;font-size:13px;color:{colore_badge};">{stato_1600}</span>'
+        f'<div class="counter-card" style="border-top:4px solid {accent};">'
+        f'<div class="counter-header">'
+        f'<div class="counter-title">Bilancio Calorie vs Deficit &amp; Obiettivo 1600</div>'
+        f'<div class="counter-pill" style="background-color:{pill_bg};color:{accent};border-color:{pill_border};">{stato_1600}</div>'
         f'</div>'
-        f'<div style="font-size:13px;color:#334155;margin-top:6px;">'
-        f'Calorie caricate totali: <b>{cnt["calorie_caricate_totali_kcal"]} kcal</b> '
-        f'(Huawei: <b>{cnt["calorie_huawei_kcal"]}</b> + Garmin: <b>{cnt["calorie_garmin_kcal"]}</b>) • '
-        f'Deficit impostato: <b>{cnt["deficit_impostato_kcal"]} kcal</b><br>'
-        f'Calcolo deficit: <code>{cnt["calorie_caricate_totali_kcal"]} - {cnt["deficit_impostato_kcal"]} = <b>{diff_def_str}</b></code> • '
-        f'Saldo obiettivo 1600: <code>{diff_def_str} + 1600 = <b>{saldo_1600_str}</b></code>'
+        f'<div class="counter-grid">'
+        f'<div class="counter-tile">'
+        f'<div class="counter-tile-label">Calorie Caricate</div>'
+        f'<div class="counter-tile-val">{cnt["calorie_caricate_totali_kcal"]} kcal</div>'
+        f'<div style="font-size:11px;color:#64748b;margin-top:2px;">HW {cnt["calorie_huawei_kcal"]} + GM {cnt["calorie_garmin_kcal"]}</div>'
+        f'</div>'
+        f'<div class="counter-tile">'
+        f'<div class="counter-tile-label">Caricate − Deficit ({cnt["deficit_impostato_kcal"]})</div>'
+        f'<div class="counter-tile-val" style="color:#0f172a;">{diff_def_str}</div>'
+        f'<div style="font-size:11px;color:#64748b;margin-top:2px;">Scarto sul deficit</div>'
+        f'</div>'
+        f'<div class="counter-tile">'
+        f'<div class="counter-tile-label">Saldo vs 1600</div>'
+        f'<div class="counter-tile-val" style="color:{accent};">{saldo_1600_str}</div>'
+        f'<div style="font-size:11px;color:#64748b;margin-top:2px;">Differenza + 1600</div>'
+        f'</div>'
+        f'</div>'
+        f'<div style="width:100%;height:8px;background-color:#e2e8f0;border-radius:999px;overflow:hidden;">'
+        f'<div style="width:{perc_barra:.1f}%;height:100%;background-color:{accent};border-radius:999px;transition:width 0.25s ease;"></div>'
+        f'</div>'
+        f'<div class="counter-formula">'
+        f'<b>Formula:</b> ({cnt["calorie_caricate_totali_kcal"]} − {cnt["deficit_impostato_kcal"]} = <b>{diff_def_str}</b>) + 1600 = <b>{saldo_1600_str}</b>'
         f'</div>'
         f'</div>',
         unsafe_allow_html=True
     )
-
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Calorie Caricate", f"{cnt['calorie_caricate_totali_kcal']} kcal")
-    m2.metric("Caricate - Deficit", diff_def_str)
-    m3.metric("Saldo Obiettivo 1600", saldo_1600_str)
 
 
 def avvia_app():
@@ -1228,9 +1299,6 @@ def avvia_app():
                     st.error(f"Errore nello scarico automatico iniziale: {e}")
 
         calorie_garmin_oggi = get_calorie_garmin_attuali()
-
-        # CONTATORE DINAMICO CALORIE CARICATE - DEFICIT vs OBIETTIVO 1600
-        render_contatore_dinamico(deficit_attuale, calorie_hw_default, calorie_garmin_oggi)
 
         # CONTROLLO RAPIDO DEFICIT ALL'APERTURA
         st.markdown(
@@ -1419,6 +1487,9 @@ def avvia_app():
             aggiorna_analisi_dopo_inserimento("Aggiorno calorie/stress e ricalcolo contatore e analisi...")
             st.session_state["messaggio_aggiornamento"] = f"Salvato: {int(in_calorie_uni)} kcal • Stress {int(in_stress_uni)} • Contatore e analisi aggiornati."
             st.rerun()
+
+        # CONTATORE POSIZIONATO SUBITO SOTTO L'INSERIMENTO MANUALE DELLE CALORIE
+        render_contatore_dinamico(deficit_attuale, calorie_hw_default, calorie_garmin_oggi)
 
         # 3. SCHERMATA GARMIN CONNECT
         st.markdown(
