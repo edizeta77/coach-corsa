@@ -307,7 +307,7 @@ PROFILO_UTENTE = """
 - Obiettivo secondario: Miglioramento graduale del passo senza accumulare fatica eccessiva.
 - Frequenza corsa: Alternare uscite intense e uscite piu tranquille/recupero; curare il movimento leggero quotidiano (camminate) nei giorni in cui non si corre.
 - Fonte dati attivita e salute: Garmin Connect e inserimenti manuali/smartwatch Huawei (peso, misure, calorie e stress).
-- Regola stress senza confusione tra due orologi: Garmin e Huawei calcolano lo stress in modo diverso, quindi non confrontarli o sommarli; usa sempre il valore di stress aggiornato per ultimo (non la media quotidiana).
+- Regola cronologia stress con data e ora: Ogni rilevazione di stress (Huawei o Garmin) ha una marca temporale (data e ora). Usa sempre 'stress_ultimo_aggiornato' come ultimo valore rilevato in ordine cronologico, valutando anche la sequenza giornaliera ('log_stress_giornaliero', es. Huawei prima della corsa -> Garmin durante/dopo corsa -> Huawei) e calcolando il quadro giornaliero. Se Huawei non e stato inserito oggi, usa solo Garmin.
 - Regola Huawei sui passi/calorie: L'atleta ha preferito inserire le calorie consumate per Huawei; quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai ricordargli o rimproverargli che non ha fatto passi.
 - Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
 """
@@ -336,6 +336,27 @@ def get_now_italia():
     return datetime.now(TZ_ITALIA)
 
 
+def format_timestamp_italia(dt=None):
+    ref = dt if isinstance(dt, datetime) else get_now_italia()
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=TZ_ITALIA)
+    else:
+        ref = ref.astimezone(TZ_ITALIA)
+    return ref.strftime("%Y-%m-%d %H:%M")
+
+
+def parse_timestamp_sicuro(ts_str):
+    if not ts_str or not isinstance(ts_str, str):
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
+        try:
+            dt = datetime.strptime(ts_str[:len(fmt)], fmt)
+            return dt.replace(tzinfo=TZ_ITALIA)
+        except Exception:
+            continue
+    return None
+
+
 def get_fascia_oraria_info(ora_dt):
     ora = ora_dt.hour
     minuti = ora_dt.minute
@@ -353,41 +374,170 @@ def get_fascia_oraria_info(ora_dt):
         return ora_str, "DOPO LE 20:00 -> SERATA"
 
 
-def estrai_ultimo_stress_garmin(summary):
+def estrai_stress_e_minuti_garmin(summary):
     if not isinstance(summary, dict):
-        return "N/D"
+        return "N/D", 0
+
+    stress_val = "N/D"
     for chiave in (
         "mostRecentStressLevel",
         "currentStressLevel",
+        "averageStressLevel",
         "maxStressLevel",
         "stressPercentage"
     ):
         val = to_int_sicuro(summary.get(chiave), None)
         if val is not None and val > 0:
-            return val
-    return "N/D"
+            stress_val = val
+            break
+
+    sec_tot = to_int_sicuro(summary.get("stressDuration"), 0)
+    if sec_tot <= 0:
+        sec_tot = (
+            to_int_sicuro(summary.get("restStressDuration"), 0)
+            + to_int_sicuro(summary.get("lowStressDuration"), 0)
+            + to_int_sicuro(summary.get("mediumStressDuration"), 0)
+            + to_int_sicuro(summary.get("highStressDuration"), 0)
+        )
+    minuti_misurati = int(round(sec_tot / 60.0)) if sec_tot > 0 else 0
+    return stress_val, minuti_misurati
 
 
-def get_ultimo_stress_attivo(salute_dict=None, hw_dict=None):
-    """Restituisce l'ultimo valore di stress aggiornato (priorita alla fonte aggiornata piu di recente)."""
-    ordine = st.session_state.get("ordine_stress_recente", "garmin")
+def normalizza_log_stress_giorno(log_list, oggi_it):
+    if not isinstance(log_list, list):
+        return []
+    pulito = []
+    for item in log_list:
+        if not isinstance(item, dict):
+            continue
+        ts_str = str(item.get("data_ora") or "").strip()
+        fonte = str(item.get("fonte") or "").strip()
+        val = to_int_sicuro(item.get("valore"), None)
+        if ts_str.startswith(oggi_it) and fonte in ("Huawei", "Garmin") and val is not None and val > 0:
+            pulito.append({
+                "data_ora": ts_str,
+                "fonte": fonte,
+                "valore": int(val),
+                "minuti": max(0, to_int_sicuro(item.get("minuti"), 0))
+            })
+    pulito.sort(key=lambda x: x.get("data_ora", ""))
+    return pulito
+
+
+def registra_rilevazione_stress_in_log(fonte, valore, minuti=0, timestamp_str=None):
+    oggi_it = get_now_italia().date().isoformat()
+    ts_eff = timestamp_str or format_timestamp_italia()
+    val_int = to_int_sicuro(valore, None)
+    if val_int is None or val_int <= 0:
+        return normalizza_log_stress_giorno(st.session_state.get("log_stress_giorno"), oggi_it)
+
+    log_att = normalizza_log_stress_giorno(st.session_state.get("log_stress_giorno"), oggi_it)
+    log_att.append({
+        "data_ora": ts_eff,
+        "fonte": fonte,
+        "valore": int(val_int),
+        "minuti": max(0, to_int_sicuro(minuti, 0))
+    })
+    log_att.sort(key=lambda x: x.get("data_ora", ""))
+    st.session_state["log_stress_giorno"] = log_att
+    return log_att
+
+
+def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
+    """
+    Calcola:
+    - ultimo valore di stress in base a data e ora (Huawei, Garmin o solo Garmin se Huawei assente)
+    - media/stima giornaliera considerando la sequenza (es. Huawei -> Garmin -> Huawei)
+    """
+    oggi_it = get_now_italia().date().isoformat()
     s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
     hw = hw_dict if isinstance(hw_dict, dict) else carica_dati_huawei()
+    log_oggi = normalizza_log_stress_giorno(st.session_state.get("log_stress_giorno"), oggi_it)
 
-    stress_gm = to_int_sicuro((s or {}).get("stress_ultimo_aggiornato"), None)
+    stress_gm = to_int_sicuro((s or {}).get("stress_garmin_valore"), None)
+    if stress_gm is None or stress_gm <= 0:
+        stress_gm = to_int_sicuro((s or {}).get("stress_ultimo_aggiornato"), None)
+    min_gm = max(0, to_int_sicuro((s or {}).get("stress_garmin_minuti"), 0))
+    ts_gm = str((s or {}).get("stress_garmin_aggiornato_alle") or "").strip()
+
     stress_hw = to_int_sicuro((hw or {}).get("stress_huawei"), None)
+    ts_hw = str((hw or {}).get("aggiornato_alle") or "").strip()
 
-    if ordine == "huawei":
-        if stress_hw is not None and stress_hw > 0:
-            return stress_hw
-        if stress_gm is not None and stress_gm > 0:
-            return stress_gm
+    ha_gm = stress_gm is not None and stress_gm > 0
+    ha_hw = stress_hw is not None and stress_hw > 0
+
+    if not log_oggi:
+        if ha_hw and ts_hw:
+            log_oggi.append({"data_ora": ts_hw, "fonte": "Huawei", "valore": stress_hw, "minuti": 0})
+        if ha_gm and ts_gm:
+            log_oggi.append({"data_ora": ts_gm, "fonte": "Garmin", "valore": stress_gm, "minuti": min_gm})
+        log_oggi.sort(key=lambda x: x.get("data_ora", ""))
+
+    # Determina l'ultimo valore per data e ora
+    if log_oggi:
+        ultimo_ev = log_oggi[-1]
+        ultimo_val = ultimo_ev["valore"]
+        ultimo_fonte = ultimo_ev["fonte"]
+        ultimo_ts = ultimo_ev["data_ora"]
+    elif ha_hw and ha_gm:
+        dt_hw = parse_timestamp_sicuro(ts_hw)
+        dt_gm = parse_timestamp_sicuro(ts_gm)
+        if dt_hw and dt_gm and dt_hw > dt_gm:
+            ultimo_val, ultimo_fonte, ultimo_ts = stress_hw, "Huawei", ts_hw
+        else:
+            ultimo_val, ultimo_fonte, ultimo_ts = stress_gm, "Garmin", ts_gm or format_timestamp_italia()
+    elif ha_hw:
+        ultimo_val, ultimo_fonte, ultimo_ts = stress_hw, "Huawei", ts_hw or format_timestamp_italia()
+    elif ha_gm:
+        ultimo_val, ultimo_fonte, ultimo_ts = stress_gm, "Garmin", ts_gm or format_timestamp_italia()
     else:
-        if stress_gm is not None and stress_gm > 0:
-            return stress_gm
-        if stress_hw is not None and stress_hw > 0:
-            return stress_hw
-    return None
+        return {
+            "ultimo_valore": None,
+            "ultimo_fonte": None,
+            "ultimo_data_ora": None,
+            "valore_giornaliero": None,
+            "sequenza": "Nessun dato",
+            "dettaglio_breve": "Nessun dato stress",
+            "log_giornaliero": []
+        }
+
+    # Sequenza della giornata
+    sequenza_str = " → ".join([f"{ev['fonte']} {ev['valore']} ({ev['data_ora'][11:16]})" for ev in log_oggi]) if log_oggi else f"{ultimo_fonte} {ultimo_val}"
+
+    # Calcolo valore giornaliero coerente con la sequenza
+    if log_oggi and len(log_oggi) >= 2:
+        media_semplice = int(round(sum(x["valore"] for x in log_oggi) / len(log_oggi)))
+        valore_giornaliero = int(round((media_semplice * 0.6) + (ultimo_val * 0.4)))
+    elif ha_hw and ha_gm:
+        if min_gm >= 300:
+            valore_giornaliero = int(round((stress_hw * 0.35) + (stress_gm * 0.65)))
+        elif min_gm >= 90:
+            valore_giornaliero = int(round((stress_hw * 0.50) + (stress_gm * 0.50)))
+        else:
+            valore_giornaliero = int(round((stress_hw * 0.65) + (stress_gm * 0.35)))
+    elif ha_gm and not ha_hw:
+        valore_giornaliero = stress_gm
+    else:
+        valore_giornaliero = stress_hw
+
+    ora_brevetto = ultimo_ts[11:16] if len(str(ultimo_ts)) >= 16 else ""
+    if ha_hw and ha_gm:
+        dettaglio_breve = f"Ultimo: {ultimo_val} ({ultimo_fonte} {ora_brevetto}) • Giorno: {valore_giornaliero}"
+    elif ha_gm and not ha_hw:
+        min_txt = f" • {min_gm} min" if min_gm > 0 else ""
+        dettaglio_breve = f"Solo Garmin: {stress_gm} ({ora_brevetto}{min_txt})"
+    else:
+        dettaglio_breve = f"Solo Huawei: {stress_hw} ({ora_brevetto})"
+
+    return {
+        "ultimo_valore": ultimo_val,
+        "ultimo_fonte": ultimo_fonte,
+        "ultimo_data_ora": ultimo_ts,
+        "valore_giornaliero": valore_giornaliero,
+        "sequenza": sequenza_str,
+        "dettaglio_breve": dettaglio_breve,
+        "log_giornaliero": log_oggi
+    }
 
 
 def get_body_battery_attiva(salute_dict=None):
@@ -399,56 +549,58 @@ def get_body_battery_attiva(salute_dict=None):
     return None
 
 
-def calcola_stato_stress_energia_reale(stress_val, bb_val):
-    ha_stress = isinstance(stress_val, int) and stress_val > 0
+def calcola_stato_stress_energia_reale(quadro_stress, bb_val):
+    q = quadro_stress if isinstance(quadro_stress, dict) else {}
+    ultimo_val = q.get("ultimo_valore")
+    giorno_val = q.get("valore_giornaliero")
+    dettaglio_breve = q.get("dettaglio_breve") or "Dato non rilevato"
+
+    stress_rif = ultimo_val if isinstance(ultimo_val, int) and ultimo_val > 0 else giorno_val
+    ha_stress = isinstance(stress_rif, int) and stress_rif > 0
     ha_bb = isinstance(bb_val, int) and bb_val >= 0
 
     if not ha_stress and not ha_bb:
-        return "GIALLO", "50%", "Ultimo dato non ancora rilevato"
+        return "GIALLO", "50%", "Dato non ancora rilevato"
 
-    dettagli = []
+    parti = []
     if ha_stress:
-        dettagli.append(f"Stress ultimo: {stress_val}")
+        parti.append(dettaglio_breve)
     if ha_bb:
-        dettagli.append(f"Body Battery: {bb_val}")
-    desc_numeri = " • ".join(dettagli)
+        parti.append(f"Body Battery: {bb_val}")
+    desc_numeri = " • ".join(parti)
 
     if ha_bb:
         perc_num = max(5, min(100, bb_val))
     else:
-        perc_num = max(5, min(100, 100 - stress_val))
+        perc_num = max(5, min(100, 100 - stress_rif))
 
-    if (ha_stress and stress_val >= 50) or (ha_bb and bb_val <= 30):
+    if (ha_stress and stress_rif >= 50) or (ha_bb and bb_val <= 30):
         colore = "ROSSO"
-        stato = "Riserva / stress alto"
-    elif (ha_stress and stress_val >= 35) or (ha_bb and bb_val <= 55):
+    elif (ha_stress and stress_rif >= 35) or (ha_bb and bb_val <= 55):
         colore = "GIALLO"
-        stato = "Carica media"
     else:
         colore = "VERDE"
-        stato = "Buona energia / stress basso"
 
-    return colore, f"{perc_num}%", f"{desc_numeri} ({stato})"
+    return colore, f"{perc_num}%", desc_numeri
 
 
-def calcola_led_dimagrimento_coerente(deficit_kcal, cal_hw, cal_garmin, stress_val):
-    """Valuta dimagrimento su bilancio calorico (tetto 1600 kcal) e stress ultimo senza eccessi."""
+def calcola_led_dimagrimento_coerente(deficit_kcal, cal_hw, cal_garmin, quadro_stress):
     cnt = calcola_contatore_calorie_e_deficit(deficit_kcal, cal_hw, cal_garmin)
     saldo_1600 = cnt["saldo_rispetto_1600_kcal"]
     diff_def = cnt["differenza_caricate_meno_deficit_kcal"]
-    ha_stress = isinstance(stress_val, int) and stress_val > 0
 
-    # Sforamento netto rispetto al target/deficit
+    q = quadro_stress if isinstance(quadro_stress, dict) else {}
+    stress_rif = q.get("valore_giornaliero") if isinstance(q.get("valore_giornaliero"), int) else q.get("ultimo_valore")
+    ha_stress = isinstance(stress_rif, int) and stress_rif > 0
+
     if diff_def < -350 and saldo_1600 < -350:
         return "ROSSO"
 
-    # Stress alto con carico/fatica che puo trattenere liquidi o frenare il recupero
-    if ha_stress and stress_val >= 55:
+    if ha_stress and stress_rif >= 52:
         return "GIALLO"
 
-    # Bilancio in linea o in linea con 1600 kcal e stress non alto
     if saldo_1600 >= 0 or diff_def >= -150:
-        if ha_stress and stress_val >= 40:
+        if ha_stress and stress_rif >= 40:
             return "GIALLO"
         return "VERDE"
 
@@ -537,13 +689,15 @@ def salva_deficit(deficit_kcal):
 
 def normalizza_dati_huawei(dati, oggi_it):
     if not isinstance(dati, dict) or dati.get("data") != oggi_it:
-        return {"data": oggi_it, "calorie_huawei": None, "stress_huawei": None}
+        return {"data": oggi_it, "calorie_huawei": None, "stress_huawei": None, "aggiornato_alle": None}
     cal = to_int_sicuro(dati.get("calorie_huawei"), None)
     stress = to_int_sicuro(dati.get("stress_huawei"), None)
+    ts = str(dati.get("aggiornato_alle") or "").strip() or None
     return {
         "data": oggi_it,
         "calorie_huawei": cal,
-        "stress_huawei": stress
+        "stress_huawei": stress,
+        "aggiornato_alle": ts
     }
 
 
@@ -562,18 +716,23 @@ def carica_dati_huawei():
                 return dati
         except Exception:
             pass
-    return {"data": oggi_it, "calorie_huawei": None, "stress_huawei": None}
+    return {"data": oggi_it, "calorie_huawei": None, "stress_huawei": None, "aggiornato_alle": None}
 
 
 def salva_dati_huawei(calorie, stress):
-    oggi_it = get_now_italia().date().isoformat()
+    now_it = get_now_italia()
+    oggi_it = now_it.date().isoformat()
+    ts_str = format_timestamp_italia(now_it)
+    stress_int = int(stress) if stress is not None else None
     dati = {
         "data": oggi_it,
         "calorie_huawei": int(calorie) if calorie is not None else None,
-        "stress_huawei": int(stress) if stress is not None else None
+        "stress_huawei": stress_int,
+        "aggiornato_alle": ts_str
     }
     st.session_state["huawei_dati_mem"] = dati
-    st.session_state["ordine_stress_recente"] = "huawei"
+    if stress_int is not None and stress_int > 0:
+        registra_rilevazione_stress_in_log("Huawei", stress_int, minuti=0, timestamp_str=ts_str)
     try:
         with open(HUAWEI_FILE, "w", encoding="utf-8") as f:
             json.dump(dati, f, indent=2, ensure_ascii=False)
@@ -603,10 +762,19 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
             salute["calorie_huawei_manuali_kcal"] = int(calorie_hw)
         if stress_hw is not None:
             salute["stress_huawei_ultimo"] = int(stress_hw)
+            salute["stress_huawei_aggiornato_alle"] = huawei_dati.get("aggiornato_alle")
         dati_dict["dati_giornata_analizzata"] = salute
-    ultimo_stress = get_ultimo_stress_attivo(salute, huawei_dati)
-    if ultimo_stress is not None:
-        dati_dict["stress_ultimo_aggiornato"] = ultimo_stress
+
+    quadro = calcola_quadro_stress_cronologico(salute, huawei_dati)
+    if quadro.get("ultimo_valore") is not None:
+        dati_dict["stress_ultimo_aggiornato"] = quadro["ultimo_valore"]
+        dati_dict["stress_ultimo_fonte"] = quadro["ultimo_fonte"]
+        dati_dict["stress_ultimo_data_ora"] = quadro["ultimo_data_ora"]
+    if quadro.get("valore_giornaliero") is not None:
+        dati_dict["stress_valore_giornaliero"] = quadro["valore_giornaliero"]
+    dati_dict["sequenza_stress_giornaliero"] = quadro.get("sequenza")
+    dati_dict["log_stress_giornaliero"] = quadro.get("log_giornaliero")
+
     bb_attuale = get_body_battery_attiva(salute)
     if bb_attuale is not None:
         dati_dict["body_battery_attuale"] = bb_attuale
@@ -821,7 +989,13 @@ def get_recent_runs(client, max_activities=150):
 
 
 def get_daily_wellness(client, data_str):
-    dati = {"data": data_str, "fonte_dati": "Garmin Connect"}
+    now_it = get_now_italia()
+    ts_scarico = format_timestamp_italia(now_it)
+    dati = {
+        "data": data_str,
+        "fonte_dati": "Garmin Connect",
+        "aggiornato_alle": ts_scarico
+    }
     try:
         summary = client.get_user_summary(data_str)
         dati["passi_totali"] = to_int_sicuro(summary.get("totalSteps"), 0)
@@ -829,12 +1003,20 @@ def get_daily_wellness(client, data_str):
         dati["calorie_attive"] = to_int_sicuro(summary.get("activeKilocalories"), 0)
         dati["calorie_totali_giorno"] = to_int_sicuro(summary.get("totalKilocalories"), 0)
         dati["fc_riposo_bpm"] = summary.get("restingHeartRate") if summary.get("restingHeartRate") is not None else "N/D"
-        dati["stress_ultimo_aggiornato"] = estrai_ultimo_stress_garmin(summary)
+        stress_gm, min_gm = estrai_stress_e_minuti_garmin(summary)
+        dati["stress_garmin_valore"] = stress_gm
+        dati["stress_garmin_minuti"] = min_gm
+        dati["stress_garmin_aggiornato_alle"] = ts_scarico
+        dati["stress_ultimo_aggiornato"] = stress_gm
         dati["body_battery_attuale"] = summary.get("bodyBatteryMostRecentValue") if summary.get("bodyBatteryMostRecentValue") is not None else "N/D"
         dati["body_battery_max"] = summary.get("bodyBatteryHighestValue") if summary.get("bodyBatteryHighestValue") is not None else "N/D"
         dati["body_battery_min"] = summary.get("bodyBatteryLowestValue") if summary.get("bodyBatteryLowestValue") is not None else "N/D"
+        if isinstance(stress_gm, int) and stress_gm > 0 and data_str == now_it.date().isoformat():
+            registra_rilevazione_stress_in_log("Garmin", stress_gm, minuti=min_gm, timestamp_str=ts_scarico)
     except Exception:
         dati["passi_totali"] = "N/D"
+        dati["stress_garmin_valore"] = "N/D"
+        dati["stress_garmin_minuti"] = 0
         dati["stress_ultimo_aggiornato"] = "N/D"
 
     try:
@@ -883,12 +1065,14 @@ def get_last_7_days_steps(client):
         giorno = (oggi - timedelta(days=i)).isoformat()
         try:
             s = client.get_user_summary(giorno)
+            stress_gm, min_gm = estrai_stress_e_minuti_garmin(s)
             storico.append({
                 "data": giorno,
                 "passi": to_int_sicuro(s.get("totalSteps"), 0),
                 "calorie_attive": to_int_sicuro(s.get("activeKilocalories"), 0),
                 "fc_riposo": s.get("restingHeartRate") if s.get("restingHeartRate") is not None else "N/D",
-                "stress_ultimo": estrai_ultimo_stress_garmin(s)
+                "stress_garmin": stress_gm,
+                "stress_minuti": min_gm
             })
         except Exception:
             pass
@@ -1052,7 +1236,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
     peso_mattina = misure[0].get("peso_kg") if misure else "N/D"
     passi_7 = st.session_state.get('passi_7gg') if is_oggi else []
     deficit_curr = carica_deficit()
-    hw_curr = carica_dati_huawei() if is_oggi else {"calorie_huawei": 0, "stress_huawei": None}
+    hw_curr = carica_dati_huawei() if is_oggi else {"calorie_huawei": 0, "stress_huawei": None, "aggiornato_alle": None}
     cal_garmin = get_calorie_garmin_attuali(dati_giornata) if is_oggi else 0
 
     pacchetto = {
@@ -1289,7 +1473,7 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "REGOLA STRESS SENZA CONFRONTO TRA OROLOGI: Garmin e Huawei calcolano lo stress con metodi diversi: non fare paragoni o somme tra i due orologi, usa solo 'stress_ultimo_aggiornato' come ultimo valore aggiornato.\n"
+        "REGOLA STRESS CON DATA, ORA E SEQUENZA: Usa 'stress_ultimo_aggiornato' (con 'stress_ultimo_fonte' e 'stress_ultimo_data_ora'), 'stress_valore_giornaliero' e 'sequenza_stress_giornaliero' ('log_stress_giornaliero'). Se Huawei non e stato inserito oggi, basati solo su Garmin; se c'e la sequenza Huawei -> Garmin -> Huawei, fai i calcoli della giornata considerando quell'ordine temporale.\n"
         "REGOLA CARICO E MOVIMENTO: Se l'atleta corre con intensita elevata troppo spesso e lo stress o la fatica restano alti, invitalo ad alternare corse piu tranquille e a curare il movimento leggero quotidiano (camminate) nei giorni senza corsa.\n"
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal' (Huawei + Garmin), 'differenza_caricate_meno_deficit_kcal' (calorie caricate - deficit impostato) e 'saldo_rispetto_1600_kcal' (differenza + 1600). Indica chiaramente se l'atleta ha gia raggiunto/superato l'obiettivo 1600 o quante calorie mancano.\n"
@@ -1308,7 +1492,7 @@ def analyze_complete_day(dati_json):
             "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
             "1. **Resoconto Totale, Contatore Deficit e Obiettivo 1600 Kcal:**\n"
             "2. **Previsione Peso di Domattina (In Kg Esatti):**\n"
-            "3. **Recupero Notturno:**\n"
+            "3. **Recupero Notturno, Ultimo Stress (Data/Ora) e Sequenza Giornaliera:**\n"
             "4. **Piano per Domani (Corsa o Riposo e Movimento Leggero):**"
         )
         return call_gemini_with_fallback(prompt)
@@ -1321,7 +1505,7 @@ def analyze_complete_day(dati_json):
         "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
         "1. **Contatore Calorie (Huawei + Garmin), Deficit e Saldo Obiettivo 1600 Kcal:**\n"
         "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Con Vino e Taralli a Cena, Senza Carne Bianca):**\n"
-        "3. **Peso Mattutino, Misure Corporee e Bilancio di Ieri:**\n"
+        "3. **Peso Mattutino, Misure Corporee e Calcolo Stress Giornaliero (Ultimo Valore, Data/Ora e Sequenza):**\n"
         "4. **Prossima Corsa (Quando, Ritmo e Movimento Leggero):**"
     )
     return call_gemini_with_fallback(prompt)
@@ -1330,7 +1514,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando sempre il tetto di 1600 kcal giornaliere, usando sempre l'ultimo valore di stress aggiornato senza confrontare i due orologi e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando sempre il tetto di 1600 kcal giornaliere, tenendo conto dell'ultimo valore di stress con data e ora e della sequenza giornaliera, e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -1351,7 +1535,6 @@ def esegui_scarico_e_analisi_oggi():
         giornata_conclusa=False
     )
 
-    st.session_state['ordine_stress_recente'] = "garmin"
     st.session_state['giornata_conclusa'] = False
     st.session_state['salute_oggi'] = salute_oggi
     st.session_state['passi_7gg'] = passi_7gg
@@ -1429,8 +1612,7 @@ def avvia_app():
         deficit_attuale = carica_deficit()
         huawei_oggi = carica_dati_huawei()
         calorie_hw_default = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0)
-        stress_ultimo_val = get_ultimo_stress_attivo(st.session_state.get("salute_oggi"), huawei_oggi)
-        stress_input_default = stress_ultimo_val if stress_ultimo_val is not None else 30
+        stress_hw_default = to_int_sicuro(huawei_oggi.get("stress_huawei"), 30)
 
         if not st.session_state.get('auto_caricato_oggi'):
             st.session_state['auto_caricato_oggi'] = True
@@ -1439,12 +1621,14 @@ def avvia_app():
                     esegui_scarico_e_analisi_oggi()
                     huawei_oggi = carica_dati_huawei()
                     calorie_hw_default = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0)
-                    stress_ultimo_val = get_ultimo_stress_attivo(st.session_state.get("salute_oggi"), huawei_oggi)
-                    stress_input_default = stress_ultimo_val if stress_ultimo_val is not None else 30
+                    stress_hw_default = to_int_sicuro(huawei_oggi.get("stress_huawei"), 30)
                 except Exception as e:
                     st.error(f"Errore nello scarico automatico iniziale: {e}")
 
         calorie_garmin_oggi = get_calorie_garmin_attuali()
+        quadro_stress_oggi = calcola_quadro_stress_cronologico(st.session_state.get("salute_oggi"), huawei_oggi)
+        ultimo_stress_val = quadro_stress_oggi.get("ultimo_valore")
+        ultimo_stress_ts = quadro_stress_oggi.get("ultimo_data_ora")
 
         # DEFICIT GIORNALIERO
         st.markdown(
@@ -1594,8 +1778,9 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
-        # 2. CALORIE E STRESS (ULTIMO VALORE AGGIORNATO)
-        stress_badge_txt = f"Stress ultimo: {stress_ultimo_val}" if stress_ultimo_val is not None else "Stress ultimo: —"
+        # 2. CALORIE E STRESS (CON DATA, ORA E SEQUENZA)
+        ora_ultimo_txt = f" ({ultimo_stress_ts[11:16]})" if isinstance(ultimo_stress_ts, str) and len(ultimo_stress_ts) >= 16 else ""
+        stress_badge_txt = f"Ultimo stress: {ultimo_stress_val}{ora_ultimo_txt}" if ultimo_stress_val is not None else "Ultimo stress: —"
         st.markdown(
             f'<div class="sec-head">'
             f'<span class="sec-title">2. Calorie &amp; Stress</span>'
@@ -1616,20 +1801,26 @@ def avvia_app():
                 )
             with c_cs2:
                 in_stress_uni = st.number_input(
-                    "Stress ultimo (1-100)",
+                    "Stress Huawei (1-100)",
                     min_value=1,
                     max_value=100,
-                    value=stress_input_default,
+                    value=stress_hw_default,
                     step=1,
                     key="input_stress_unificato"
                 )
-            salva_cs = st.form_submit_button("Salva Calorie e Stress", type="primary")
+            salva_cs = st.form_submit_button("Salva Dati Huawei (con Data e Ora)", type="primary")
 
         if salva_cs:
-            salva_dati_huawei(in_calorie_uni, in_stress_uni)
-            aggiorna_analisi_dopo_inserimento("Aggiorno calorie/stress e ricalcolo contatore e analisi...")
-            st.session_state["messaggio_aggiornamento"] = f"Salvato: {int(in_calorie_uni)} kcal • Stress ultimo {int(in_stress_uni)}."
+            dati_salvati = salva_dati_huawei(in_calorie_uni, in_stress_uni)
+            aggiorna_analisi_dopo_inserimento("Registro data/ora Huawei e ricalcolo analisi giornaliera...")
+            st.session_state["messaggio_aggiornamento"] = (
+                f"Salvato Huawei alle {dati_salvati['aggiornato_alle']}: "
+                f"{int(in_calorie_uni)} kcal • Stress {int(in_stress_uni)}."
+            )
             st.rerun()
+
+        if quadro_stress_oggi.get("log_giornaliero"):
+            st.caption(f"Cronologia stress oggi: {quadro_stress_oggi['sequenza']}")
 
         render_contatore_dinamico(deficit_attuale, calorie_hw_default, calorie_garmin_oggi)
 
@@ -1647,7 +1838,7 @@ def avvia_app():
                 with st.spinner("Scarico dati aggiornati da Garmin Connect..."):
                     try:
                         esegui_scarico_e_analisi_oggi()
-                        st.session_state["messaggio_aggiornamento"] = "Dati di oggi aggiornati da Garmin."
+                        st.session_state["messaggio_aggiornamento"] = "Dati di oggi aggiornati da Garmin (con data e ora)."
                         st.rerun()
                     except Exception as e:
                         st.error(f"Errore di connessione: {e}")
@@ -1695,17 +1886,15 @@ def avvia_app():
             ora_attuale_str = now_it.strftime("%H:%M")
             ha_corso = st.session_state.get('corsa_oggi_trovata', False)
             cal_att = to_int_sicuro(s_oggi.get("calorie_attive"), 0)
-            passi_att = to_int_sicuro(s_oggi.get("passi_totali"), 0)
             hw_curr = carica_dati_huawei()
-            stress_att = get_ultimo_stress_attivo(s_oggi, hw_curr)
+            q_oggi = calcola_quadro_stress_cronologico(s_oggi, hw_curr)
             cnt_oggi = calcola_contatore_calorie_e_deficit(deficit_attuale, hw_curr.get("calorie_huawei") or 0, cal_att)
             riepilogo_txt = (
                 f"{oggi_str_display} ({ora_attuale_str}) • "
                 f"Caricate: {cnt_oggi['calorie_caricate_totali_kcal']} kcal • "
                 f"Deficit: {cnt_oggi['differenza_caricate_meno_deficit_kcal']:+d} • "
                 f"Saldo 1600: {cnt_oggi['saldo_rispetto_1600_kcal']:+d} • "
-                f"Stress ultimo: {stress_att if stress_att is not None else 'N/D'} • "
-                f"Passi GM: {passi_att} • "
+                f"{q_oggi['dettaglio_breve']} • "
                 f"Corsa oggi: {'Sì' if ha_corso else 'No'}"
             )
             st.markdown(f'<div class="badge-info">{riepilogo_txt}</div>', unsafe_allow_html=True)
@@ -1764,12 +1953,14 @@ def avvia_app():
 
             _, led_all, _, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
 
-            stress_reale = get_ultimo_stress_attivo(st.session_state.get('salute_oggi'), huawei_oggi)
+            q_stress = calcola_quadro_stress_cronologico(st.session_state.get('salute_oggi'), huawei_oggi)
             bb_reale = get_body_battery_attiva(st.session_state.get('salute_oggi'))
-            col_stress_reale, perc_stress_reale, desc_stress_reale = calcola_stato_stress_energia_reale(stress_reale, bb_reale)
+            col_stress_reale, perc_stress_reale, desc_stress_reale = calcola_stato_stress_energia_reale(
+                q_stress, bb_reale
+            )
 
             led_dim = calcola_led_dimagrimento_coerente(
-                deficit_attuale, calorie_hw_default, calorie_garmin_oggi, stress_reale
+                deficit_attuale, calorie_hw_default, calorie_garmin_oggi, q_stress
             )
 
             testi_dim = {
@@ -1802,7 +1993,7 @@ def avvia_app():
 
         if st.session_state.get('salute_oggi') or st.session_state.get('runs') or st.session_state.get('ultima_analisi'):
             st.markdown("### Chiedi al Coach")
-            domanda = st.text_input("Domanda su calorie, stress ultimo, peso, misure o corsa:")
+            domanda = st.text_input("Domanda su calorie, ultimo stress, sequenza giornaliera, peso o corsa:")
             if st.button("Invia domanda", type="primary"):
                 if domanda.strip():
                     with st.spinner("Risposta in corso..."):
