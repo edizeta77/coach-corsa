@@ -190,7 +190,7 @@ MISURE_FILE = "misure.json"
 HUAWEI_FILE = "huawei_manuale.json"
 DEFICIT_FILE = "deficit_giornaliero.json"
 TZ_ITALIA = ZoneInfo("Europe/Rome")
-FABBISOGNO_CENTRO_KCAL = 1600
+TETTO_MASSIMO_KCAL = 1600
 DEFICIT_DEFAULT_KCAL = 400
 ALTEZZA_CM = 166.0
 ETA_ATLETA = 49
@@ -203,7 +203,7 @@ PROFILO_UTENTE = """
 - Obiettivo secondario: Miglioramento graduale del passo.
 - Frequenza corsa: Variabile in base al recupero fisico e allo stress.
 - Fonte dati attivita e salute: Garmin Connect e dati manuali/smartwatch Huawei (peso, misure, calorie e stress).
-- Preferenze alimentari: Non mangia carne bianca (pollo, tacchino, coniglio).
+- Regola alimentare assoluta: Tetton massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
 """
 
 
@@ -235,12 +235,32 @@ def get_fascia_oraria_info(ora_dt):
     minuti = ora_dt.minute
     ora_str = ora_dt.strftime("%H:%M")
     minuti_totali = ora * 60 + minuti
-    if minuti_totali < 14 * 60 + 30:
+    if 8 * 60 <= minuti_totali <= 14 * 60:
+        return ora_str, "FASCIA 08:00-14:00 -> CONSIGLIA COLAZIONE/SPUNTINO/PRANZO ENTRO IL BUDGET"
+    elif minuti_totali < 14 * 60 + 30:
         return ora_str, "PRIMA DELLE 14:30 -> CONSIGLIA COSA MANGIARE A PRANZO OGGI"
+    elif 17 * 60 <= minuti_totali <= 20 * 60:
+        return ora_str, "FASCIA 17:00-20:00 -> CONSIGLIA MERENDA/CENA CONSIDERANDO VINO E TARALLI ENTRO 1600 KCAL"
     elif minuti_totali < 20 * 60:
         return ora_str, "TRA LE 14:30 E LE 20:00 -> CONSIGLIA COSA MANGIARE A CENA STASERA"
     else:
         return ora_str, "DOPO LE 20:00 -> SERATA"
+
+
+def calcola_budget_pasti_giornaliero(deficit_kcal, calorie_aggiunte_kcal=0):
+    deficit_val = max(0, to_int_sicuro(deficit_kcal, DEFICIT_DEFAULT_KCAL))
+    extra_val = max(0, to_int_sicuro(calorie_aggiunte_kcal, 0))
+    budget_netto = max(0, TETTO_MASSIMO_KCAL - deficit_val - extra_val)
+    fascia_mattina_pranzo = int(round(budget_netto * 0.58))
+    fascia_pome_cena = max(0, budget_netto - fascia_mattina_pranzo)
+    return {
+        "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
+        "deficit_impostato_kcal": deficit_val,
+        "calorie_aggiunte_kcal": extra_val,
+        "budget_cibo_netto_kcal": budget_netto,
+        "target_fascia_08_14_kcal": fascia_mattina_pranzo,
+        "target_fascia_17_20_con_vino_taralli_kcal": fascia_pome_cena
+    }
 
 
 now_header = get_now_italia()
@@ -342,6 +362,8 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
         if stress_hw is not None:
             salute["stress_huawei_manuale"] = int(stress_hw)
         dati_dict["dati_giornata_analizzata"] = salute
+    deficit_val = to_int_sicuro(dati_dict.get("deficit_calorico_target_kcal"), carica_deficit())
+    dati_dict["piano_calorie_1600"] = calcola_budget_pasti_giornaliero(deficit_val, calorie_hw or 0)
     return dati_dict
 
 
@@ -351,6 +373,8 @@ def applica_deficit_a_pacchetto(dati_dict, deficit_kcal):
     if isinstance(bilancio, dict):
         bilancio["deficit_calorico_target_kcal"] = int(deficit_kcal)
         dati_dict["bilancio_garmin"] = bilancio
+    hw = carica_dati_huawei()
+    dati_dict["piano_calorie_1600"] = calcola_budget_pasti_giornaliero(deficit_kcal, hw.get("calorie_huawei") or 0)
     return dati_dict
 
 
@@ -677,7 +701,7 @@ def calcola_stato_garmin(salute_dict):
     cal_attive = to_int_sicuro((salute_dict or {}).get("calorie_attive"), 0)
     passi = to_int_sicuro((salute_dict or {}).get("passi_totali"), 0)
     return {
-        "centro_fabbisogno_kcal": FABBISOGNO_CENTRO_KCAL,
+        "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": carica_deficit(),
         "calorie_attive_garmin_kcal": cal_attive,
         "passi_garmin": passi,
@@ -726,10 +750,14 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
     misure = carica_misure()
     peso_mattina = misure[0].get("peso_kg") if misure else "N/D"
     passi_7 = st.session_state.get('passi_7gg') if is_oggi else []
+    deficit_curr = carica_deficit()
+    hw_curr = carica_dati_huawei() if is_oggi else {"calorie_huawei": 0, "stress_huawei": None}
 
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect + Huawei",
-        "deficit_calorico_target_kcal": carica_deficit(),
+        "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
+        "deficit_calorico_target_kcal": deficit_curr,
+        "piano_calorie_1600": calcola_budget_pasti_giornaliero(deficit_curr, hw_curr.get("calorie_huawei") or 0),
         "giornata_conclusa_vado_a_letto": giornata_conclusa if is_oggi else False,
         "peso_comunicato_stamattina_kg": peso_mattina,
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
@@ -749,7 +777,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
         "storico_peso_e_misure_corporee": misure[:15]
     }
     if is_oggi:
-        applica_dati_huawei_a_pacchetto(pacchetto, carica_dati_huawei())
+        applica_dati_huawei_a_pacchetto(pacchetto, hw_curr)
     return json.dumps(pacchetto, ensure_ascii=False)
 
 
@@ -774,10 +802,14 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
 
     misure = carica_misure()
     peso_mattina = misure[0].get("peso_kg") if misure else "N/D"
+    deficit_curr = carica_deficit()
+    hw_curr = carica_dati_huawei()
 
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect + Huawei",
-        "deficit_calorico_target_kcal": carica_deficit(),
+        "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
+        "deficit_calorico_target_kcal": deficit_curr,
+        "piano_calorie_1600": calcola_budget_pasti_giornaliero(deficit_curr, hw_curr.get("calorie_huawei") or 0),
         "giornata_conclusa_vado_a_letto": giornata_conclusa,
         "peso_comunicato_stamattina_kg": peso_mattina,
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
@@ -792,7 +824,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
         "ultimi_7_giorni_passi_e_stress": passi_7gg,
         "storico_peso_e_misure_corporee": misure[:15]
     }
-    applica_dati_huawei_a_pacchetto(pacchetto, carica_dati_huawei())
+    applica_dati_huawei_a_pacchetto(pacchetto, hw_curr)
     return json.dumps(pacchetto, ensure_ascii=False), False
 
 
@@ -942,7 +974,8 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "FONTE DATI: Usa i dati di Garmin Connect, i dati inseriti per Huawei (calorie e stress, se presenti), il deficit calorico impostato ('deficit_calorico_target_kcal') e le misure corporee registrate.\n"
+        "REGOLA CALORICA: Non superare mai il tetto massimo di 1600 kcal giornaliere. Usa 'piano_calorie_1600', 'deficit_calorico_target_kcal' e le calorie aggiunte/Huawei per calcolare il margine reale.\n"
+        "REGOLA ALIMENTARE: Vietata la carne bianca (pollo, tacchino, coniglio). Se consigli cosa mangiare tra le 8:00 e le 14:00 o tra le 17:00 e le 20:00, considera che a cena l'atleta beve abitualmente vino e a volte mangia taralli, quindi vanno conteggiati dentro il budget senza sforare le 1600 kcal.\n"
         "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'. Se un valore non e presente, non inventarlo.\n"
         "FORMATO OBBLIGATORIO: Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (senza testo fuori dal JSON) con queste chiavi esatte:\n"
         '{"led_dimagrimento": "VERDE|GIALLO|ROSSO", "led_allenamento": "VERDE|GIALLO|ROSSO", "termometro_stress": "VERDE|GIALLO|ROSSO", "consiglio_post_corsa": "testo o NESSUNO", "analisi": "testo in Markdown"}'
@@ -955,7 +988,7 @@ def analyze_complete_day(dati_json):
             f"Dati completi della giornata appena conclusa:\n{dati_json}\n\n"
             "Imposta 'consiglio_post_corsa' su 'NESSUNO'.\n"
             "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
-            "1. **Resoconto Totale e Schietto della Giornata:**\n"
+            "1. **Resoconto Totale e Schietto della Giornata (Entro 1600 Kcal):**\n"
             "2. **Previsione Peso di Domattina (In Kg Esatti):**\n"
             "3. **Recupero Notturno:**\n"
             "4. **Piano per Domani (Corsa o Riposo):**"
@@ -966,11 +999,11 @@ def analyze_complete_day(dati_json):
         f"{regole_comportamento}\n"
         f"Profilo atleta:\n{PROFILO_UTENTE}\n\n"
         f"Dati completi:\n{dati_json}\n\n"
-        "Se 'ha_corso_oggi' e True, in 'consiglio_post_corsa' scrivi in 2 frasi cosa mangiare subito dopo la corsa; altrimenti scrivi 'NESSUNO'.\n"
+        "Se 'ha_corso_oggi' e True, in 'consiglio_post_corsa' scrivi in 2 frasi cosa mangiare subito dopo la corsa (senza carne bianca); altrimenti scrivi 'NESSUNO'.\n"
         "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
-        "1. **Attivita Garmin / Huawei, Calorie e Stato di Oggi:**\n"
-        "2. **Peso Mattutino, Misure Corporee e Bilancio di Ieri:**\n"
-        "3. **Cosa Mangiare (Pranzo o Cena) e Obiettivo Movimento:**\n"
+        "1. **Attivita Garmin / Huawei, Calorie e Budget Entro 1600 Kcal:**\n"
+        "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Con Vino e Taralli a Cena, Senza Carne Bianca):**\n"
+        "3. **Peso Mattutino, Misure Corporee e Bilancio di Ieri:**\n"
         "4. **Prossima Corsa (Quando e Ritmo):**"
     )
     return call_gemini_with_fallback(prompt)
@@ -979,7 +1012,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca e rispettando sempre il tetto di 1600 kcal giornaliere.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -1014,12 +1047,16 @@ def esegui_scarico_e_analisi_oggi():
 def avvia_app():
     try:
         deficit_attuale = carica_deficit()
+        huawei_oggi = carica_dati_huawei()
+        calorie_hw_default = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0)
+        stress_hw_default = to_int_sicuro(huawei_oggi.get("stress_huawei"), 30)
+        piano_cal = calcola_budget_pasti_giornaliero(deficit_attuale, calorie_hw_default)
 
         # CONTROLLO RAPIDO DEFICIT ALL'APERTURA
         st.markdown(
             '<div class="card-box">'
             '<div style="font-weight:700;font-size:15px;color:#0f172a;">Deficit Calorico Giornaliero</div>'
-            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Deficit impostato: <b>{deficit_attuale} kcal</b> • Usa + o - per aumentarlo o ridurlo subito.</div>'
+            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Deficit impostato: <b>{deficit_attuale} kcal</b> • Budget cibo netto (tetto 1600 kcal): <b>{piano_cal["budget_cibo_netto_kcal"]} kcal</b> (08–14: <b>{piano_cal["target_fascia_08_14_kcal"]} kcal</b> • 17–20 con vino/taralli: <b>{piano_cal["target_fascia_17_20_con_vino_taralli_kcal"]} kcal</b>).</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1027,7 +1064,7 @@ def avvia_app():
             in_deficit = st.number_input(
                 "Deficit giornaliero (kcal)",
                 min_value=0,
-                max_value=2500,
+                max_value=1600,
                 value=deficit_attuale,
                 step=1,
                 key="input_deficit_giornaliero"
@@ -1063,10 +1100,6 @@ def avvia_app():
         vita_reale = to_float_sicuro(ultima_misura.get("vita_cm"), None)
         collo_reale = to_float_sicuro(ultima_misura.get("collo_cm"), None)
         bf_stima_att = calcola_massa_grassa(peso_default, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
-
-        huawei_oggi = carica_dati_huawei()
-        calorie_hw_default = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0)
-        stress_hw_default = to_int_sicuro(huawei_oggi.get("stress_huawei"), 30)
 
         # 1. UNICA MASCHERA PESO E MISURE DEL CORPO (GARMIN + HUAWEI)
         addome_txt = f"{addome_reale} cm" if addome_reale is not None else "non rilevato"
@@ -1182,7 +1215,7 @@ def avvia_app():
         st.markdown(
             '<div class="card-box">'
             '<div style="font-weight:700;font-size:15px;color:#0f172a;">2. Calorie e Stress</div>'
-            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci calorie (kcal) e livello di stress (1-100) per aggiornare subito il diario Huawei/Garmin.</div>'
+            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci calorie aggiunte/Huawei (kcal) e livello di stress (1-100) per aggiornare subito il diario e il budget entro 1600 kcal.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1190,7 +1223,7 @@ def avvia_app():
             c_cs1, c_cs2 = st.columns(2)
             with c_cs1:
                 in_calorie_uni = st.number_input(
-                    "Calorie (kcal)",
+                    "Calorie aggiunte / Huawei (kcal)",
                     min_value=0,
                     max_value=15000,
                     value=calorie_hw_default,
@@ -1251,15 +1284,17 @@ def avvia_app():
             cal_att = to_int_sicuro(s_oggi.get("calorie_attive"), 0)
             passi_att = to_int_sicuro(s_oggi.get("passi_totali"), 0)
             hw_curr = carica_dati_huawei()
+            piano_oggi = calcola_budget_pasti_giornaliero(deficit_attuale, hw_curr.get("calorie_huawei") or 0)
             hw_txt = ""
             if hw_curr.get("calorie_huawei") is not None or hw_curr.get("stress_huawei") is not None:
                 hw_txt = (
-                    f" • Huawei: {hw_curr.get('calorie_huawei') if hw_curr.get('calorie_huawei') is not None else 'N/D'} kcal / "
+                    f" • Huawei/Extra: {hw_curr.get('calorie_huawei') if hw_curr.get('calorie_huawei') is not None else 'N/D'} kcal / "
                     f"stress {hw_curr.get('stress_huawei') if hw_curr.get('stress_huawei') is not None else 'N/D'}"
                 )
             riepilogo_txt = (
                 f"Oggi {oggi_str_display} — Ore {ora_attuale_str} • "
                 f"Deficit: {deficit_attuale} kcal • "
+                f"Budget cibo (max 1600): {piano_oggi['budget_cibo_netto_kcal']} kcal • "
                 f"Passi Garmin: {passi_att} • "
                 f"Calorie attive Garmin: {cal_att} kcal{hw_txt} • "
                 f"Corsa oggi: {'Si (Garmin)' if ha_corso else 'No'}"
