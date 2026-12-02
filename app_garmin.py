@@ -756,21 +756,43 @@ def call_gemini_with_fallback(prompt):
     client_ai = genai.Client(api_key=GEMINI_API_KEY)
     modelli = [
         "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash"
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash"
     ]
     errori = []
+
     for nome_modello in modelli:
         try:
             response = client_ai.models.generate_content(model=nome_modello, contents=prompt)
-            if response and response.text:
+            if response and getattr(response, "text", None):
                 return response.text
         except Exception as e:
             errori.append(f"{nome_modello}: {e}")
             continue
 
+    try:
+        for m in client_ai.models.list():
+            nome_m = getattr(m, "name", "") or ""
+            nome_pulito = nome_m.replace("models/", "")
+            if (
+                "gemini" in nome_pulito.lower()
+                and "flash" in nome_pulito.lower()
+                and "tts" not in nome_pulito.lower()
+                and "image" not in nome_pulito.lower()
+                and "embedding" not in nome_pulito.lower()
+                and nome_pulito not in modelli
+            ):
+                try:
+                    response = client_ai.models.generate_content(model=nome_pulito, contents=prompt)
+                    if response and getattr(response, "text", None):
+                        return response.text
+                except Exception as e:
+                    errori.append(f"{nome_pulito}: {e}")
+    except Exception as e:
+        errori.append(f"list_models: {e}")
+
     dettaglio_err = " | ".join(errori[-2:]) if errori else "Nessuna risposta"
-    return f"Server Google occupati. Riprova tra poco. ({dettaglio_err})"
+    return f"Analisi non disponibile al momento. ({dettaglio_err})"
 
 
 def render_led(titolo, colore, descrizione):
@@ -957,7 +979,7 @@ def avvia_app():
 
         if (
             st.session_state.get('dati_json_correnti')
-            and str(st.session_state.get('ultima_analisi', '')).startswith("Server Google")
+            and str(st.session_state.get('ultima_analisi', '')).startswith("Analisi non disponibile")
             and not st.session_state.get('auto_retry_ai')
         ):
             st.session_state['auto_retry_ai'] = True
