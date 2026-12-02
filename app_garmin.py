@@ -303,11 +303,11 @@ IS_UOMO = True
 PROFILO_UTENTE = """
 - Sesso ed eta: Uomo, 49 anni
 - Altezza: 166 cm
-- Obiettivo primario: Dimagrimento e riduzione del girovita (controllo cortisolo).
-- Obiettivo secondario: Miglioramento graduale del passo.
-- Frequenza corsa: Variabile in base al recupero fisico e allo stress.
-- Fonte dati attivita e salute: Garmin Connect e dati manuali/smartwatch Huawei (peso, misure, calorie e stress).
-- Regola stress: Usa sempre il valore di stress aggiornato per ultimo (non la media quotidiana).
+- Obiettivo primario: Dimagrimento e riduzione del girovita (controllo cortisolo e recupero).
+- Obiettivo secondario: Miglioramento graduale del passo senza accumulare fatica eccessiva.
+- Frequenza corsa: Alternare uscite intense e uscite piu tranquille/recupero; curare il movimento leggero quotidiano (camminate) nei giorni in cui non si corre.
+- Fonte dati attivita e salute: Garmin Connect e inserimenti manuali/smartwatch Huawei (peso, misure, calorie e stress).
+- Regola stress senza confusione tra due orologi: Garmin e Huawei calcolano lo stress in modo diverso, quindi non confrontarli o sommarli; usa sempre il valore di stress aggiornato per ultimo (non la media quotidiana).
 - Regola Huawei sui passi/calorie: L'atleta ha preferito inserire le calorie consumate per Huawei; quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai ricordargli o rimproverargli che non ha fatto passi.
 - Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
 """
@@ -356,7 +356,6 @@ def get_fascia_oraria_info(ora_dt):
 def estrai_ultimo_stress_garmin(summary):
     if not isinstance(summary, dict):
         return "N/D"
-    # Priorita ai campi che rappresentano l'ultimo valore aggiornato / picco recente
     for chiave in (
         "mostRecentStressLevel",
         "currentStressLevel",
@@ -370,16 +369,90 @@ def estrai_ultimo_stress_garmin(summary):
 
 
 def get_ultimo_stress_attivo(salute_dict=None, hw_dict=None):
-    hw = hw_dict if isinstance(hw_dict, dict) else carica_dati_huawei()
-    stress_hw = to_int_sicuro((hw or {}).get("stress_huawei"), None)
-    if stress_hw is not None and stress_hw > 0:
-        return stress_hw
+    """Restituisce l'ultimo valore di stress aggiornato (priorita alla fonte aggiornata piu di recente)."""
+    ordine = st.session_state.get("ordine_stress_recente", "garmin")
     s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
-    if isinstance(s, dict):
-        stress_gm = to_int_sicuro(s.get("stress_ultimo_aggiornato"), None)
+    hw = hw_dict if isinstance(hw_dict, dict) else carica_dati_huawei()
+
+    stress_gm = to_int_sicuro((s or {}).get("stress_ultimo_aggiornato"), None)
+    stress_hw = to_int_sicuro((hw or {}).get("stress_huawei"), None)
+
+    if ordine == "huawei":
+        if stress_hw is not None and stress_hw > 0:
+            return stress_hw
         if stress_gm is not None and stress_gm > 0:
             return stress_gm
+    else:
+        if stress_gm is not None and stress_gm > 0:
+            return stress_gm
+        if stress_hw is not None and stress_hw > 0:
+            return stress_hw
     return None
+
+
+def get_body_battery_attiva(salute_dict=None):
+    s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
+    if isinstance(s, dict):
+        bb = to_int_sicuro(s.get("body_battery_attuale"), None)
+        if bb is not None and bb >= 0:
+            return bb
+    return None
+
+
+def calcola_stato_stress_energia_reale(stress_val, bb_val):
+    ha_stress = isinstance(stress_val, int) and stress_val > 0
+    ha_bb = isinstance(bb_val, int) and bb_val >= 0
+
+    if not ha_stress and not ha_bb:
+        return "GIALLO", "50%", "Ultimo dato non ancora rilevato"
+
+    dettagli = []
+    if ha_stress:
+        dettagli.append(f"Stress ultimo: {stress_val}")
+    if ha_bb:
+        dettagli.append(f"Body Battery: {bb_val}")
+    desc_numeri = " • ".join(dettagli)
+
+    if ha_bb:
+        perc_num = max(5, min(100, bb_val))
+    else:
+        perc_num = max(5, min(100, 100 - stress_val))
+
+    if (ha_stress and stress_val >= 50) or (ha_bb and bb_val <= 30):
+        colore = "ROSSO"
+        stato = "Riserva / stress alto"
+    elif (ha_stress and stress_val >= 35) or (ha_bb and bb_val <= 55):
+        colore = "GIALLO"
+        stato = "Carica media"
+    else:
+        colore = "VERDE"
+        stato = "Buona energia / stress basso"
+
+    return colore, f"{perc_num}%", f"{desc_numeri} ({stato})"
+
+
+def calcola_led_dimagrimento_coerente(deficit_kcal, cal_hw, cal_garmin, stress_val):
+    """Valuta dimagrimento su bilancio calorico (tetto 1600 kcal) e stress ultimo senza eccessi."""
+    cnt = calcola_contatore_calorie_e_deficit(deficit_kcal, cal_hw, cal_garmin)
+    saldo_1600 = cnt["saldo_rispetto_1600_kcal"]
+    diff_def = cnt["differenza_caricate_meno_deficit_kcal"]
+    ha_stress = isinstance(stress_val, int) and stress_val > 0
+
+    # Sforamento netto rispetto al target/deficit
+    if diff_def < -350 and saldo_1600 < -350:
+        return "ROSSO"
+
+    # Stress alto con carico/fatica che puo trattenere liquidi o frenare il recupero
+    if ha_stress and stress_val >= 55:
+        return "GIALLO"
+
+    # Bilancio in linea o in linea con 1600 kcal e stress non alto
+    if saldo_1600 >= 0 or diff_def >= -150:
+        if ha_stress and stress_val >= 40:
+            return "GIALLO"
+        return "VERDE"
+
+    return "GIALLO"
 
 
 def calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_huawei=0, calorie_garmin=0):
@@ -500,6 +573,7 @@ def salva_dati_huawei(calorie, stress):
         "stress_huawei": int(stress) if stress is not None else None
     }
     st.session_state["huawei_dati_mem"] = dati
+    st.session_state["ordine_stress_recente"] = "huawei"
     try:
         with open(HUAWEI_FILE, "w", encoding="utf-8") as f:
             json.dump(dati, f, indent=2, ensure_ascii=False)
@@ -533,6 +607,9 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     ultimo_stress = get_ultimo_stress_attivo(salute, huawei_dati)
     if ultimo_stress is not None:
         dati_dict["stress_ultimo_aggiornato"] = ultimo_stress
+    bb_attuale = get_body_battery_attiva(salute)
+    if bb_attuale is not None:
+        dati_dict["body_battery_attuale"] = bb_attuale
     cal_garmin = get_calorie_garmin_attuali(salute)
     if (calorie_hw is not None and int(calorie_hw) > 0) or cal_garmin > 0:
         dati_dict["modalita_movimento_huawei"] = "calorie_inserite_niente_rimprovero_passi"
@@ -1117,24 +1194,22 @@ def render_led(titolo, colore, descrizione):
     st.markdown(box, unsafe_allow_html=True)
 
 
-def render_batteria_stress(colore, descrizione):
+def render_batteria_stress(colore, livello_perc, descrizione):
     mappa = {
-        "VERDE": ("#065f46", "#059669", "#ffffff", "100%", "100%"),
-        "GIALLO": ("#92400e", "#d97706", "#ffffff", "55%", "55%"),
-        "ROSSO": ("#991b1b", "#dc2626", "#ffffff", "20%", "20%")
+        "VERDE": ("#065f46", "#059669", "#ffffff"),
+        "GIALLO": ("#92400e", "#d97706", "#ffffff"),
+        "ROSSO": ("#991b1b", "#dc2626", "#ffffff")
     }
-    luce, bordo, sfondo, livello, perc_txt = mappa.get(
-        colore.upper(), ("#1e293b", "#64748b", "#ffffff", "55%", "55%")
-    )
+    luce, bordo, sfondo = mappa.get(colore.upper(), ("#1e293b", "#64748b", "#ffffff"))
     box = (
         f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:12px;'
         f'padding:12px 14px;height:100%;opacity:1;">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
-        f'<b style="color:#090d16;font-size:14px;">Batteria Stress</b>'
-        f'<span style="font-size:12px;font-weight:800;color:{luce};">{perc_txt}</span></div>'
+        f'<b style="color:#090d16;font-size:14px;">Energia &amp; Stress</b>'
+        f'<span style="font-size:12px;font-weight:800;color:{luce};">{livello_perc}</span></div>'
         f'<div style="display:flex;align-items:center;margin-bottom:6px;">'
         f'<div style="width:100%;height:16px;border:1.5px solid #090d16;border-radius:5px;padding:2px;background-color:#e2e8f0;">'
-        f'<div style="width:{livello};height:100%;background-color:{luce};border-radius:2px;"></div></div>'
+        f'<div style="width:{livello_perc};height:100%;background-color:{luce};border-radius:2px;"></div></div>'
         f'<div style="width:4px;height:8px;background-color:#090d16;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
         f'<span style="font-size:12.5px;font-weight:500;color:#1e293b;">{descrizione}</span></div>'
     )
@@ -1214,7 +1289,8 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "REGOLA STRESS: Usa sempre l'ultimo valore di stress aggiornato ('stress_ultimo_aggiornato' o 'stress_huawei_ultimo' o 'stress_ultimo_aggiornato' in dati_giornata_analizzata), senza usare medie quotidiane.\n"
+        "REGOLA STRESS SENZA CONFRONTO TRA OROLOGI: Garmin e Huawei calcolano lo stress con metodi diversi: non fare paragoni o somme tra i due orologi, usa solo 'stress_ultimo_aggiornato' come ultimo valore aggiornato.\n"
+        "REGOLA CARICO E MOVIMENTO: Se l'atleta corre con intensita elevata troppo spesso e lo stress o la fatica restano alti, invitalo ad alternare corse piu tranquille e a curare il movimento leggero quotidiano (camminate) nei giorni senza corsa.\n"
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal' (Huawei + Garmin), 'differenza_caricate_meno_deficit_kcal' (calorie caricate - deficit impostato) e 'saldo_rispetto_1600_kcal' (differenza + 1600). Indica chiaramente se l'atleta ha gia raggiunto/superato l'obiettivo 1600 o quante calorie mancano.\n"
         "REGOLA ALIMENTARE: Vietata la carne bianca (pollo, tacchino, coniglio). Se consigli cosa mangiare tra le 8:00 e le 14:00 o tra le 17:00 e le 20:00, considera che a cena l'atleta beve abitualmente vino e a volte mangia taralli, quindi vanno conteggiati dentro il budget senza sforare le 1600 kcal.\n"
@@ -1233,7 +1309,7 @@ def analyze_complete_day(dati_json):
             "1. **Resoconto Totale, Contatore Deficit e Obiettivo 1600 Kcal:**\n"
             "2. **Previsione Peso di Domattina (In Kg Esatti):**\n"
             "3. **Recupero Notturno:**\n"
-            "4. **Piano per Domani (Corsa o Riposo):**"
+            "4. **Piano per Domani (Corsa o Riposo e Movimento Leggero):**"
         )
         return call_gemini_with_fallback(prompt)
 
@@ -1246,7 +1322,7 @@ def analyze_complete_day(dati_json):
         "1. **Contatore Calorie (Huawei + Garmin), Deficit e Saldo Obiettivo 1600 Kcal:**\n"
         "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Con Vino e Taralli a Cena, Senza Carne Bianca):**\n"
         "3. **Peso Mattutino, Misure Corporee e Bilancio di Ieri:**\n"
-        "4. **Prossima Corsa (Quando e Ritmo):**"
+        "4. **Prossima Corsa (Quando, Ritmo e Movimento Leggero):**"
     )
     return call_gemini_with_fallback(prompt)
 
@@ -1254,7 +1330,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando sempre il tetto di 1600 kcal giornaliere, usando sempre l'ultimo valore di stress aggiornato e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando sempre il tetto di 1600 kcal giornaliere, usando sempre l'ultimo valore di stress aggiornato senza confrontare i due orologi e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -1275,6 +1351,7 @@ def esegui_scarico_e_analisi_oggi():
         giornata_conclusa=False
     )
 
+    st.session_state['ordine_stress_recente'] = "garmin"
     st.session_state['giornata_conclusa'] = False
     st.session_state['salute_oggi'] = salute_oggi
     st.session_state['passi_7gg'] = passi_7gg
@@ -1554,7 +1631,6 @@ def avvia_app():
             st.session_state["messaggio_aggiornamento"] = f"Salvato: {int(in_calorie_uni)} kcal • Stress ultimo {int(in_stress_uni)}."
             st.rerun()
 
-        # CONTATORE SUBITO SOTTO L'INSERIMENTO MANUALE DELLE CALORIE
         render_contatore_dinamico(deficit_attuale, calorie_hw_default, calorie_garmin_oggi)
 
         # 3. GARMIN CONNECT & CHIUSURA GIORNATA
@@ -1686,22 +1762,25 @@ def avvia_app():
                 unsafe_allow_html=True
             )
 
-            led_dim, led_all, term_stress, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
+            _, led_all, _, box_post_corsa, testo = estrai_led_e_testo(st.session_state['ultima_analisi'])
+
+            stress_reale = get_ultimo_stress_attivo(st.session_state.get('salute_oggi'), huawei_oggi)
+            bb_reale = get_body_battery_attiva(st.session_state.get('salute_oggi'))
+            col_stress_reale, perc_stress_reale, desc_stress_reale = calcola_stato_stress_energia_reale(stress_reale, bb_reale)
+
+            led_dim = calcola_led_dimagrimento_coerente(
+                deficit_attuale, calorie_hw_default, calorie_garmin_oggi, stress_reale
+            )
 
             testi_dim = {
-                "VERDE": "Assetto buono per dimagrire",
-                "GIALLO": "Giornata in corso / nella media",
-                "ROSSO": "Stress alto o eccesso calorico"
+                "VERDE": "Assetto in linea su calorie e stress",
+                "GIALLO": "Calorie o stress da gestire con calma",
+                "ROSSO": "Scostamento netto sul budget calorico"
             }
             testi_all = {
-                "VERDE": "Recupero / stimolo ottimo",
-                "GIALLO": "Recupero in corso / medio",
-                "ROSSO": "Recupero allungato / fatica"
-            }
-            testi_stress = {
-                "VERDE": "Carica piena: stress basso",
-                "GIALLO": "A metà / non comunicato",
-                "ROSSO": "In riserva: stress alto"
+                "VERDE": "Recupero o stimolo adeguato",
+                "GIALLO": "Dosare intensità o curare recupero",
+                "ROSSO": "Fatica elevata, meglio alleggerire"
             }
 
             c1, c2, c3 = st.columns(3)
@@ -1710,7 +1789,7 @@ def avvia_app():
             with c2:
                 render_led("Allenamento", led_all, testi_all[led_all])
             with c3:
-                render_batteria_stress(term_stress, testi_stress[term_stress])
+                render_batteria_stress(col_stress_reale, perc_stress_reale, desc_stress_reale)
 
             if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
                 st.markdown(
