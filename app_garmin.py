@@ -203,7 +203,7 @@ PROFILO_UTENTE = """
 - Obiettivo secondario: Miglioramento graduale del passo.
 - Frequenza corsa: Variabile in base al recupero fisico e allo stress.
 - Fonte dati attivita e salute: Garmin Connect e dati manuali/smartwatch Huawei (peso, misure, calorie e stress).
-- Regola alimentare assoluta: Tetton massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
+- Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero calcolato sul deficit impostato dall'utente e sulle calorie aggiunte.
 """
 
 
@@ -240,7 +240,7 @@ def get_fascia_oraria_info(ora_dt):
     elif minuti_totali < 14 * 60 + 30:
         return ora_str, "PRIMA DELLE 14:30 -> CONSIGLIA COSA MANGIARE A PRANZO OGGI"
     elif 17 * 60 <= minuti_totali <= 20 * 60:
-        return ora_str, "FASCIA 17:00-20:00 -> CONSIGLIA MERENDA/CENA CONSIDERANDO VINO E TARALLI ENTRO 1600 KCAL"
+        return ora_str, "FASCIA 17:00-20:00 -> CONSIGLIA MERENDA/CENA CONSIDERANDO VINO E TARALLI ENTRO IL BUDGET"
     elif minuti_totali < 20 * 60:
         return ora_str, "TRA LE 14:30 E LE 20:00 -> CONSIGLIA COSA MANGIARE A CENA STASERA"
     else:
@@ -250,7 +250,10 @@ def get_fascia_oraria_info(ora_dt):
 def calcola_budget_pasti_giornaliero(deficit_kcal, calorie_aggiunte_kcal=0):
     deficit_val = max(0, to_int_sicuro(deficit_kcal, DEFICIT_DEFAULT_KCAL))
     extra_val = max(0, to_int_sicuro(calorie_aggiunte_kcal, 0))
-    budget_netto = max(0, TETTO_MASSIMO_KCAL - deficit_val - extra_val)
+    # Calcolo basato sul deficit impostato dall'utente e sulle calorie aggiunte,
+    # con tetto massimo assoluto di 1600 kcal giornaliere.
+    budget_grezzo = TETTO_MASSIMO_KCAL - deficit_val - extra_val
+    budget_netto = max(0, min(TETTO_MASSIMO_KCAL, budget_grezzo))
     fascia_mattina_pranzo = int(round(budget_netto * 0.58))
     fascia_pome_cena = max(0, budget_netto - fascia_mattina_pranzo)
     return {
@@ -275,13 +278,13 @@ st.markdown(
 
 def carica_deficit():
     if "deficit_mem" in st.session_state and st.session_state["deficit_mem"] is not None:
-        return to_int_sicuro(st.session_state["deficit_mem"], DEFICIT_DEFAULT_KCAL)
+        return max(0, to_int_sicuro(st.session_state["deficit_mem"], DEFICIT_DEFAULT_KCAL))
     if os.path.exists(DEFICIT_FILE):
         try:
             with open(DEFICIT_FILE, "r", encoding="utf-8") as f:
                 raw = json.load(f)
                 if isinstance(raw, dict) and raw.get("deficit_kcal") is not None:
-                    val = to_int_sicuro(raw.get("deficit_kcal"), DEFICIT_DEFAULT_KCAL)
+                    val = max(0, to_int_sicuro(raw.get("deficit_kcal"), DEFICIT_DEFAULT_KCAL))
                     st.session_state["deficit_mem"] = val
                     return val
         except Exception:
@@ -291,7 +294,7 @@ def carica_deficit():
 
 
 def salva_deficit(deficit_kcal):
-    val = to_int_sicuro(deficit_kcal, DEFICIT_DEFAULT_KCAL)
+    val = max(0, to_int_sicuro(deficit_kcal, DEFICIT_DEFAULT_KCAL))
     st.session_state["deficit_mem"] = val
     try:
         with open(DEFICIT_FILE, "w", encoding="utf-8") as f:
@@ -974,7 +977,7 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "REGOLA CALORICA: Non superare mai il tetto massimo di 1600 kcal giornaliere. Usa 'piano_calorie_1600', 'deficit_calorico_target_kcal' e le calorie aggiunte/Huawei per calcolare il margine reale.\n"
+        "REGOLA CALORICA: Non superare mai il tetto massimo di 1600 kcal giornaliere. Basa sempre il calcolo sul 'deficit_calorico_target_kcal' impostato dall'utente e sulle calorie aggiunte/Huawei usando 'piano_calorie_1600'.\n"
         "REGOLA ALIMENTARE: Vietata la carne bianca (pollo, tacchino, coniglio). Se consigli cosa mangiare tra le 8:00 e le 14:00 o tra le 17:00 e le 20:00, considera che a cena l'atleta beve abitualmente vino e a volte mangia taralli, quindi vanno conteggiati dentro il budget senza sforare le 1600 kcal.\n"
         "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'. Se un valore non e presente, non inventarlo.\n"
         "FORMATO OBBLIGATORIO: Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (senza testo fuori dal JSON) con queste chiavi esatte:\n"
@@ -1053,19 +1056,24 @@ def avvia_app():
         piano_cal = calcola_budget_pasti_giornaliero(deficit_attuale, calorie_hw_default)
 
         # CONTROLLO RAPIDO DEFICIT ALL'APERTURA
+        avviso_deficit = ""
+        if deficit_attuale > TETTO_MASSIMO_KCAL:
+            avviso_deficit = f" • <b>Attenzione:</b> il deficit ({deficit_attuale} kcal) supera 1600 kcal, il budget cibo netto è stato portato a 0 kcal."
+
         st.markdown(
             '<div class="card-box">'
             '<div style="font-weight:700;font-size:15px;color:#0f172a;">Deficit Calorico Giornaliero</div>'
-            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Deficit impostato: <b>{deficit_attuale} kcal</b> • Budget cibo netto (tetto 1600 kcal): <b>{piano_cal["budget_cibo_netto_kcal"]} kcal</b> (08–14: <b>{piano_cal["target_fascia_08_14_kcal"]} kcal</b> • 17–20 con vino/taralli: <b>{piano_cal["target_fascia_17_20_con_vino_taralli_kcal"]} kcal</b>).</div>'
+            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Deficit impostato: <b>{deficit_attuale} kcal</b> • Budget cibo netto (tetto 1600 kcal): <b>{piano_cal["budget_cibo_netto_kcal"]} kcal</b> (08–14: <b>{piano_cal["target_fascia_08_14_kcal"]} kcal</b> • 17–20 con vino/taralli: <b>{piano_cal["target_fascia_17_20_con_vino_taralli_kcal"]} kcal</b>){avviso_deficit}.</div>'
             '</div>',
             unsafe_allow_html=True
         )
+        deficit_valore_input = min(max(0, deficit_attuale), 2500)
         with st.form("form_deficit_rapido", clear_on_submit=False):
             in_deficit = st.number_input(
                 "Deficit giornaliero (kcal)",
                 min_value=0,
-                max_value=1600,
-                value=deficit_attuale,
+                max_value=2500,
+                value=deficit_valore_input,
                 step=1,
                 key="input_deficit_giornaliero"
             )
@@ -1075,6 +1083,7 @@ def avvia_app():
             deficit_attuale = salva_deficit(in_deficit)
             sincronizza_json_locale_veloce()
             st.success(f"Deficit aggiornato a {deficit_attuale} kcal.")
+            st.rerun()
 
         if not st.session_state.get('auto_caricato_oggi'):
             st.session_state['auto_caricato_oggi'] = True
@@ -1245,6 +1254,7 @@ def avvia_app():
             salva_dati_huawei(in_calorie_uni, in_stress_uni)
             sincronizza_json_locale_veloce()
             st.success(f"Salvato: {int(in_calorie_uni)} kcal • Stress {int(in_stress_uni)}.")
+            st.rerun()
 
         # 3. SCHERMATA GARMIN CONNECT
         st.markdown(
