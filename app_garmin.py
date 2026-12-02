@@ -13,8 +13,8 @@ st.set_page_config(page_title="Il mio diario atletico", page_icon="🏃", layout
 st.markdown("""
 <style>
 .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
-    background-color: #f8fafc !important;
-    color: #0f172a !important;
+    background-color: #f4f6f9 !important;
+    color: #090d16 !important;
     opacity: 1 !important;
 }
 [data-testid="stMarkdownContainer"],
@@ -26,8 +26,15 @@ st.markdown("""
 [data-testid="stMarkdownContainer"] h2,
 [data-testid="stMarkdownContainer"] h3,
 [data-testid="stMarkdownContainer"] h4 {
-    color: #0f172a !important;
+    color: #090d16 !important;
     opacity: 1 !important;
+}
+[data-testid="stMarkdownContainer"] code {
+    background-color: #e2e8f0 !important;
+    color: #090d16 !important;
+    border: 1px solid #94a3b8 !important;
+    padding: 2px 6px !important;
+    border-radius: 6px !important;
 }
 [data-testid="stAlert"],
 [data-testid="stAlert"] > div,
@@ -36,19 +43,19 @@ st.markdown("""
 .stAlert,
 .stAlert > div,
 .stAlert p {
-    background-color: #f1f5f9 !important;
-    color: #0f172a !important;
-    border-color: #cbd5e1 !important;
+    background-color: #e2e8f0 !important;
+    color: #090d16 !important;
+    border-color: #64748b !important;
     opacity: 1 !important;
 }
 .hero-banner {
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    background: linear-gradient(135deg, #090d16 0%, #1e293b 100%);
     color: #ffffff !important;
     border-radius: 12px;
     padding: 18px 20px;
     margin-bottom: 16px;
-    border: 1px solid #334155;
-    border-left: 5px solid #14b8a6;
+    border: 1.5px solid #090d16;
+    border-left: 6px solid #2dd4bf;
 }
 .hero-title {
     font-size: 22px;
@@ -58,7 +65,7 @@ st.markdown("""
 }
 .hero-sub {
     font-size: 13px;
-    color: #cbd5e1 !important;
+    color: #f1f5f9 !important;
     margin-top: 4px;
 }
 
@@ -66,20 +73,20 @@ div.stButton > button,
 div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
     border-radius: 10px;
-    font-weight: 600;
+    font-weight: 700;
     font-size: 14px;
     padding: 0.65rem 1.1rem;
-    background-color: #0f766e !important;
+    background-color: #065f46 !important;
     color: #ffffff !important;
-    border: 1px solid #0d5e58 !important;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    border: 1.5px solid #044e3a !important;
+    box-shadow: 0 2px 4px rgba(9, 13, 22, 0.12);
     transition: background-color 0.15s ease, transform 0.1s ease;
     opacity: 1 !important;
 }
 div.stButton > button:hover,
 div[data-testid="stFormSubmitButton"] > button:hover {
-    background-color: #115e59 !important;
-    border-color: #0f4c48 !important;
+    background-color: #044e3a !important;
+    border-color: #022c22 !important;
 }
 div.stButton > button *,
 div[data-testid="stFormSubmitButton"] > button * {
@@ -92,71 +99,72 @@ div[data-testid="stFormSubmitButton"] > button * {
 
 div[data-testid="stButton"] button[kind="secondary"],
 div.stButton > button[kind="secondary"] {
-    background-color: #e2e8f0 !important;
-    color: #0f172a !important;
-    border: 1px solid #cbd5e1 !important;
+    background-color: #cbd5e1 !important;
+    color: #090d16 !important;
+    border: 1.5px solid #64748b !important;
 }
 div[data-testid="stButton"] button[kind="secondary"]:hover,
 div.stButton > button[kind="secondary"]:hover {
-    background-color: #cbd5e1 !important;
-    border-color: #94a3b8 !important;
+    background-color: #94a3b8 !important;
+    color: #090d16 !important;
+    border-color: #334155 !important;
 }
 div[data-testid="stButton"] button[kind="secondary"] *,
 div.stButton > button[kind="secondary"] * {
     border: none !important;
     background: transparent !important;
-    color: #0f172a !important;
+    color: #090d16 !important;
     box-shadow: none !important;
     outline: none !important;
 }
 
 .card-box {
     background-color: #ffffff !important;
-    border: 1px solid #e2e8f0;
-    border-left: 4px solid #0f766e;
+    border: 1.5px solid #94a3b8;
+    border-left: 6px solid #065f46;
     border-radius: 12px;
     padding: 14px 16px;
     margin-top: 12px;
     margin-bottom: 10px;
-    color: #0f172a !important;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    color: #090d16 !important;
+    box-shadow: 0 2px 5px rgba(9, 13, 22, 0.06);
     opacity: 1 !important;
 }
 .card-box-slate {
-    border-left-color: #475569;
+    border-left-color: #1e293b;
 }
 .badge-info {
-    background-color: #f1f5f9 !important;
-    color: #0f172a !important;
-    border: 1px solid #cbd5e1;
-    border-left: 4px solid #0f766e;
+    background-color: #e2e8f0 !important;
+    color: #090d16 !important;
+    border: 1.5px solid #64748b;
+    border-left: 6px solid #065f46;
     border-radius: 10px;
     padding: 10px 14px;
-    font-weight: 500;
+    font-weight: 600;
     font-size: 13.5px;
     margin-top: 8px;
     margin-bottom: 12px;
     opacity: 1 !important;
 }
 .box-post-corsa {
-    background-color: #f0fdfa !important;
-    border: 1px solid #99f6e4;
-    border-left: 4px solid #0f766e;
+    background-color: #ecfdf5 !important;
+    border: 1.5px solid #059669;
+    border-left: 6px solid #065f46;
     border-radius: 12px;
     padding: 14px 16px;
     margin-top: 12px;
     margin-bottom: 12px;
-    color: #0f172a !important;
+    color: #090d16 !important;
     opacity: 1 !important;
 }
 .counter-card {
-    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
-    border: 1px solid #e2e8f0;
+    background: #ffffff !important;
+    border: 1.5px solid #94a3b8;
     border-radius: 16px;
     padding: 18px 20px;
     margin-top: 10px;
     margin-bottom: 14px;
-    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    box-shadow: 0 4px 12px rgba(9, 13, 22, 0.08);
 }
 .counter-header {
     display: flex;
@@ -169,14 +177,13 @@ div.stButton > button[kind="secondary"] * {
 .counter-title {
     font-size: 15.5px;
     font-weight: 700;
-    color: #0f172a !important;
+    color: #090d16 !important;
 }
 .counter-pill {
     font-size: 12px;
     font-weight: 700;
     padding: 4px 11px;
     border-radius: 999px;
-    border: 1px solid transparent;
 }
 .counter-grid {
     display: grid;
@@ -190,27 +197,35 @@ div.stButton > button[kind="secondary"] * {
     }
 }
 .counter-tile {
-    background-color: #f8fafc !important;
-    border: 1px solid #e2e8f0;
+    background-color: #f1f5f9 !important;
+    border: 1.5px solid #94a3b8;
     border-radius: 12px;
     padding: 11px 12px;
     text-align: center;
 }
 .counter-tile-label {
     font-size: 11.5px;
-    font-weight: 600;
-    color: #475569 !important;
+    font-weight: 700;
+    color: #1e293b !important;
     margin-bottom: 4px;
 }
 .counter-tile-val {
     font-size: 17px;
     font-weight: 800;
-    color: #0f172a !important;
+    color: #090d16 !important;
+}
+.counter-tile-sub {
+    font-size: 11px;
+    font-weight: 600;
+    color: #1e293b !important;
+    margin-top: 2px;
 }
 .counter-formula {
     font-size: 12.5px;
-    color: #334155 !important;
-    background-color: #f1f5f9 !important;
+    font-weight: 600;
+    color: #090d16 !important;
+    background-color: #e2e8f0 !important;
+    border: 1px solid #94a3b8;
     border-radius: 10px;
     padding: 8px 12px;
     margin-top: 10px;
@@ -315,12 +330,6 @@ def get_fascia_oraria_info(ora_dt):
 
 
 def calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_huawei=0, calorie_garmin=0):
-    """
-    Calcola:
-    1) calorie_caricate_totali = calorie_huawei + calorie_garmin
-    2) differenza_vs_deficit = calorie_caricate_totali - deficit_impostato (es. 300 - 2000 = -1700)
-    3) saldo_vs_obiettivo_1600 = differenza_vs_deficit + 1600 (es. -1700 + 1600 = -100; oppure -1500 + 1600 = +100)
-    """
     deficit_val = max(0, to_int_sicuro(deficit_kcal, DEFICIT_DEFAULT_KCAL))
     hw_val = max(0, to_int_sicuro(calorie_huawei, 0))
     garmin_val = max(0, to_int_sicuro(calorie_garmin, 0))
@@ -1038,42 +1047,42 @@ def call_gemini_with_fallback(prompt):
 
 def render_led(titolo, colore, descrizione):
     mappa = {
-        "VERDE": ("#0f766e", "#99f6e4", "#ffffff"),
-        "GIALLO": ("#b45309", "#fde68a", "#ffffff"),
-        "ROSSO": ("#b91c1c", "#fecaca", "#ffffff")
+        "VERDE": ("#065f46", "#059669", "#ffffff"),
+        "GIALLO": ("#92400e", "#d97706", "#ffffff"),
+        "ROSSO": ("#991b1b", "#dc2626", "#ffffff")
     }
-    luce, bordo, sfondo = mappa.get(colore.upper(), ("#475569", "#cbd5e1", "#ffffff"))
+    luce, bordo, sfondo = mappa.get(colore.upper(), ("#1e293b", "#64748b", "#ffffff"))
     box = (
-        f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:12px;'
+        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:12px;'
         f'padding:14px;display:flex;align-items:center;gap:12px;height:100%;opacity:1;">'
         f'<div style="width:16px;height:16px;min-width:16px;'
         f'border-radius:50%;background-color:{luce};">'
-        f'</div><div><b style="color:#0f172a;font-size:14px;">{titolo}</b><br>'
-        f'<span style="font-size:12.5px;color:#334155;">{descrizione}</span></div></div>'
+        f'</div><div><b style="color:#090d16;font-size:14px;">{titolo}</b><br>'
+        f'<span style="font-size:12.5px;font-weight:500;color:#1e293b;">{descrizione}</span></div></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
 
 def render_batteria_stress(colore, descrizione):
     mappa = {
-        "VERDE": ("#0f766e", "#99f6e4", "#ffffff", "100%", "100%"),
-        "GIALLO": ("#b45309", "#fde68a", "#ffffff", "55%", "55%"),
-        "ROSSO": ("#b91c1c", "#fecaca", "#ffffff", "20%", "20%")
+        "VERDE": ("#065f46", "#059669", "#ffffff", "100%", "100%"),
+        "GIALLO": ("#92400e", "#d97706", "#ffffff", "55%", "55%"),
+        "ROSSO": ("#991b1b", "#dc2626", "#ffffff", "20%", "20%")
     }
     luce, bordo, sfondo, livello, perc_txt = mappa.get(
-        colore.upper(), ("#475569", "#cbd5e1", "#ffffff", "55%", "55%")
+        colore.upper(), ("#1e293b", "#64748b", "#ffffff", "55%", "55%")
     )
     box = (
-        f'<div style="background-color:{sfondo};border:1px solid {bordo};border-radius:12px;'
+        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:12px;'
         f'padding:14px;height:100%;opacity:1;">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
-        f'<b style="color:#0f172a;font-size:14px;">Batteria Stress</b>'
-        f'<span style="font-size:12px;font-weight:700;color:{luce};">{perc_txt}</span></div>'
+        f'<b style="color:#090d16;font-size:14px;">Batteria Stress</b>'
+        f'<span style="font-size:12px;font-weight:800;color:{luce};">{perc_txt}</span></div>'
         f'<div style="display:flex;align-items:center;margin-bottom:8px;">'
-        f'<div style="width:100%;height:18px;border:1.5px solid #475569;border-radius:5px;padding:2px;background-color:#f8fafc;">'
+        f'<div style="width:100%;height:18px;border:1.5px solid #090d16;border-radius:5px;padding:2px;background-color:#e2e8f0;">'
         f'<div style="width:{livello};height:100%;background-color:{luce};border-radius:2px;"></div></div>'
-        f'<div style="width:4px;height:8px;background-color:#475569;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
-        f'<span style="font-size:12.5px;color:#334155;">{descrizione}</span></div>'
+        f'<div style="width:4px;height:8px;background-color:#090d16;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
+        f'<span style="font-size:12.5px;font-weight:500;color:#1e293b;">{descrizione}</span></div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -1232,51 +1241,51 @@ def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin):
 
     if saldo_1600 > 0:
         stato_1600 = f"Obiettivo 1600 superato (+{saldo_1600} kcal)"
-        accent = "#0f766e"
-        pill_bg = "#f0fdfa"
-        pill_border = "#99f6e4"
+        accent = "#065f46"
+        pill_bg = "#d1fae5"
+        pill_border = "#059669"
         perc_barra = 100.0
     elif saldo_1600 == 0:
         stato_1600 = "Obiettivo 1600 raggiunto (0 kcal)"
-        accent = "#0f766e"
-        pill_bg = "#f0fdfa"
-        pill_border = "#99f6e4"
+        accent = "#065f46"
+        pill_bg = "#d1fae5"
+        pill_border = "#059669"
         perc_barra = 100.0
     else:
         stato_1600 = f"Mancano {abs(saldo_1600)} kcal a 1600 ({saldo_1600} kcal)"
-        accent = "#b45309"
-        pill_bg = "#fffbeb"
-        pill_border = "#fde68a"
+        accent = "#92400e"
+        pill_bg = "#fef3c7"
+        pill_border = "#d97706"
         perc_barra = max(0.0, min(100.0, ((TETTO_MASSIMO_KCAL + saldo_1600) / TETTO_MASSIMO_KCAL) * 100.0))
 
     st.markdown(
-        f'<div class="counter-card" style="border-top:4px solid {accent};">'
+        f'<div class="counter-card" style="border-top:5px solid {accent};">'
         f'<div class="counter-header">'
         f'<div class="counter-title">Bilancio Calorie vs Deficit &amp; Obiettivo 1600</div>'
-        f'<div class="counter-pill" style="background-color:{pill_bg};color:{accent};border-color:{pill_border};">{stato_1600}</div>'
+        f'<div class="counter-pill" style="background-color:{pill_bg};color:{accent};border:1.5px solid {pill_border};">{stato_1600}</div>'
         f'</div>'
         f'<div class="counter-grid">'
         f'<div class="counter-tile">'
         f'<div class="counter-tile-label">Calorie Caricate</div>'
         f'<div class="counter-tile-val">{cnt["calorie_caricate_totali_kcal"]} kcal</div>'
-        f'<div style="font-size:11px;color:#64748b;margin-top:2px;">HW {cnt["calorie_huawei_kcal"]} + GM {cnt["calorie_garmin_kcal"]}</div>'
+        f'<div class="counter-tile-sub">HW {cnt["calorie_huawei_kcal"]} + GM {cnt["calorie_garmin_kcal"]}</div>'
         f'</div>'
         f'<div class="counter-tile">'
         f'<div class="counter-tile-label">Caricate − Deficit ({cnt["deficit_impostato_kcal"]})</div>'
-        f'<div class="counter-tile-val" style="color:#0f172a;">{diff_def_str}</div>'
-        f'<div style="font-size:11px;color:#64748b;margin-top:2px;">Scarto sul deficit</div>'
+        f'<div class="counter-tile-val">{diff_def_str}</div>'
+        f'<div class="counter-tile-sub">Scarto sul deficit</div>'
         f'</div>'
         f'<div class="counter-tile">'
         f'<div class="counter-tile-label">Saldo vs 1600</div>'
         f'<div class="counter-tile-val" style="color:{accent};">{saldo_1600_str}</div>'
-        f'<div style="font-size:11px;color:#64748b;margin-top:2px;">Differenza + 1600</div>'
+        f'<div class="counter-tile-sub">Differenza + 1600</div>'
         f'</div>'
         f'</div>'
-        f'<div style="width:100%;height:8px;background-color:#e2e8f0;border-radius:999px;overflow:hidden;">'
+        f'<div style="width:100%;height:10px;background-color:#cbd5e1;border:1px solid #64748b;border-radius:999px;overflow:hidden;">'
         f'<div style="width:{perc_barra:.1f}%;height:100%;background-color:{accent};border-radius:999px;transition:width 0.25s ease;"></div>'
         f'</div>'
         f'<div class="counter-formula">'
-        f'<b>Formula:</b> ({cnt["calorie_caricate_totali_kcal"]} − {cnt["deficit_impostato_kcal"]} = <b>{diff_def_str}</b>) + 1600 = <b>{saldo_1600_str}</b>'
+        f'Formula: ({cnt["calorie_caricate_totali_kcal"]} − {cnt["deficit_impostato_kcal"]} = <b>{diff_def_str}</b>) + 1600 = <b>{saldo_1600_str}</b>'
         f'</div>'
         f'</div>',
         unsafe_allow_html=True
@@ -1303,8 +1312,8 @@ def avvia_app():
         # CONTROLLO RAPIDO DEFICIT ALL'APERTURA
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">Deficit Calorico Giornaliero</div>'
-            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Deficit attuale: <b>{deficit_attuale} kcal</b> • Modifica il valore per aggiornare subito il contatore e le indicazioni del coach.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#090d16;">Deficit Calorico Giornaliero</div>'
+            f'<div style="font-size:13px;font-weight:500;color:#1e293b;margin-top:2px;">Deficit attuale: <b>{deficit_attuale} kcal</b> • Modifica il valore per aggiornare subito il contatore e le indicazioni del coach.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1348,8 +1357,8 @@ def avvia_app():
         bf_txt = f"{bf_stima_att}%" if bf_stima_att is not None else "N/D"
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">1. Peso e Misure del Corpo (Garmin &amp; Huawei)</div>'
-            f'<div style="font-size:13px;color:#334155;margin-top:2px;">Ultimo: <b>{peso_default:.2f} kg</b> • Addome: <b>{addome_txt}</b> • Stima massa grassa (BMI/età): <b>{bf_txt}</b></div>'
+            '<div style="font-weight:700;font-size:15px;color:#090d16;">1. Peso e Misure del Corpo (Garmin &amp; Huawei)</div>'
+            f'<div style="font-size:13px;font-weight:500;color:#1e293b;margin-top:2px;">Ultimo: <b>{peso_default:.2f} kg</b> • Addome: <b>{addome_txt}</b> • Stima massa grassa (BMI/età): <b>{bf_txt}</b></div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1455,8 +1464,8 @@ def avvia_app():
         # 2. UNICA MASCHERA CALORIE E STRESS
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">2. Calorie e Stress</div>'
-            '<div style="font-size:13px;color:#334155;margin-top:2px;">Inserisci calorie consumate/Huawei (kcal) e livello di stress (1-100) per aggiornare subito il contatore, il diario e l\'analisi.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#090d16;">2. Calorie e Stress</div>'
+            '<div style="font-size:13px;font-weight:500;color:#1e293b;margin-top:2px;">Inserisci calorie consumate/Huawei (kcal) e livello di stress (1-100) per aggiornare subito il contatore, il diario e l\'analisi.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1494,8 +1503,8 @@ def avvia_app():
         # 3. SCHERMATA GARMIN CONNECT
         st.markdown(
             '<div class="card-box">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">3. Garmin Connect — Dati di Oggi e Storico Corse</div>'
-            '<div style="font-size:13px;color:#334155;margin-top:2px;">Aggiorna i dati giornalieri da Garmin oppure apri l\'archivio delle uscite.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#090d16;">3. Garmin Connect — Dati di Oggi e Storico Corse</div>'
+            '<div style="font-size:13px;font-weight:500;color:#1e293b;margin-top:2px;">Aggiorna i dati giornalieri da Garmin oppure apri l\'archivio delle uscite.</div>'
             '</div>',
             unsafe_allow_html=True
         )
@@ -1587,8 +1596,8 @@ def avvia_app():
         # 4. CHIUSURA DELLA GIORNATA
         st.markdown(
             '<div class="card-box card-box-slate">'
-            '<div style="font-weight:700;font-size:15px;color:#0f172a;">4. Chiusura della Giornata</div>'
-            '<div style="font-size:13px;color:#334155;margin-top:2px;">Chiudi la giornata con i dati raccolti e calcola il peso previsto per domattina.</div>'
+            '<div style="font-weight:700;font-size:15px;color:#090d16;">4. Chiusura della Giornata</div>'
+            '<div style="font-size:13px;font-weight:500;color:#1e293b;margin-top:2px;">Chiudi la giornata con i dati raccolti e calcola il peso previsto per domattina.</div>'
             '</div>',
             unsafe_allow_html=True
         )
