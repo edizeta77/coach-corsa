@@ -14,15 +14,85 @@ SOGLIA_STRESS_ALTO = 70
 
 
 # ==============================================================================
+# STILE GRAFICO AD ALTO CONTRASTO
+# ==============================================================================
+def applica_stile_alto_contrasto() -> None:
+    st.markdown(
+        """
+        <style>
+        /* Sfondo generale scuro ad alto contrasto */
+        .stApp {
+            background-color: #0D1117;
+            color: #F0F6FC;
+        }
+
+        /* Titoli e testi principali nitidi */
+        h1, h2, h3, h4, p, label, .stMarkdown, .stCaption {
+            color: #F0F6FC !important;
+        }
+
+        /* Card / sezioni delimitate */
+        div[data-testid="stForm"], div[data-testid="stMetric"] {
+            background-color: #161B22;
+            border: 2px solid #30363D;
+            border-radius: 12px;
+            padding: 16px;
+        }
+
+        /* Valori delle metriche ben leggibili */
+        div[data-testid="stMetricValue"] {
+            color: #58A6FF !important;
+            font-weight: 700 !important;
+            font-size: 1.9rem !important;
+        }
+        div[data-testid="stMetricLabel"] {
+            color: #C9D1D9 !important;
+            font-size: 1rem !important;
+        }
+
+        /* Campi numerici ad alto contrasto */
+        input[type="number"] {
+            background-color: #0D1117 !important;
+            color: #FFFFFF !important;
+            border: 1.5px solid #58A6FF !important;
+            border-radius: 8px !important;
+            font-size: 1.05rem !important;
+        }
+
+        /* Pulsanti ben visibili */
+        div.stButton > button, div[data-testid="stFormSubmitButton"] > button {
+            background-color: #21262D !important;
+            color: #FFFFFF !important;
+            border: 2px solid #58A6FF !important;
+            border-radius: 10px !important;
+            font-weight: 700 !important;
+            font-size: 1.05rem !important;
+            padding: 0.6rem 1rem !important;
+        }
+        div.stButton > button:hover, div[data-testid="stFormSubmitButton"] > button:hover {
+            background-color: #1F6FEB !important;
+            border-color: #79C0FF !important;
+            color: #FFFFFF !important;
+        }
+
+        /* Divisori più netti */
+        hr {
+            border-color: #30363D !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+# ==============================================================================
 # FUNZIONI DI UTILITÀ TEMPORALE
 # ==============================================================================
 def data_oggi_roma() -> str:
-    """Restituisce la data odierna nel fuso orario Europe/Rome (YYYY-MM-DD)."""
     return datetime.now(FUSO_ORARIO_ROMA).strftime("%Y-%m-%d")
 
 
 def ora_roma_adesso() -> str:
-    """Restituisce l'orario attuale nel fuso orario Europe/Rome (HH:MM)."""
     return datetime.now(FUSO_ORARIO_ROMA).strftime("%H:%M")
 
 
@@ -33,8 +103,7 @@ def calcola_quadro_stress_huawei(rilevazioni_stress_huawei: list[Any]) -> dict[s
     """
     Gestisce esclusivamente i valori di stress provenienti dall'app Huawei Health.
     Poiché l'app Huawei calcola già la media aggiornata, prende sempre l'ultimo
-    valore inviato nella giornata (quello cronologicamente più recente) e non
-    esegue medie tra invii successivi.
+    valore inviato nella giornata (quello cronologicamente più recente).
     """
     if not rilevazioni_stress_huawei:
         return {
@@ -98,17 +167,14 @@ def calcola_quadro_stress_huawei(rilevazioni_stress_huawei: list[Any]) -> dict[s
 # GESTIONE STATO DI SESSIONE STREAMLIT
 # ==============================================================================
 def inizializza_stato_sessione() -> None:
-    """Inizializza tutte le chiavi necessarie in st.session_state."""
     if "data_riferimento" not in st.session_state:
         st.session_state.data_riferimento = data_oggi_roma()
 
-    # Stato cena: impostato solo tramite clic esplicito su 'Ho Cenato' o 'Annulla Cena'
     if "cena_effettuata" not in st.session_state:
         st.session_state.cena_effettuata = False
     if "ora_cena" not in st.session_state:
         st.session_state.ora_cena = None
 
-    # Stato peso e misure corporee (in kg e cm, inclusa coscia)
     if "misure_salvate" not in st.session_state:
         st.session_state.misure_salvate = {
             "ora_aggiornamento": None,
@@ -118,7 +184,6 @@ def inizializza_stato_sessione() -> None:
             "fianchi_cm": None,
         }
 
-    # Stato Huawei Health (stress ultimo valore inviato, calorie, bicchieri di vino)
     if "storico_stress_huawei" not in st.session_state:
         st.session_state.storico_stress_huawei = []
     if "calorie_huawei" not in st.session_state:
@@ -128,7 +193,6 @@ def inizializza_stato_sessione() -> None:
     if "ultimo_aggiornamento_huawei" not in st.session_state:
         st.session_state.ultimo_aggiornamento_huawei = None
 
-    # Stato sincronizzazione Garmin Connect
     if "ultimo_sinc_garmin" not in st.session_state:
         st.session_state.ultimo_sinc_garmin = None
     if "dati_garmin" not in st.session_state:
@@ -145,21 +209,18 @@ def inizializza_stato_sessione() -> None:
 # CALLBACK AZIONI CENA E GARMIN
 # ==============================================================================
 def callback_ho_cenato() -> None:
-    """Registra l'orario esatto del clic in fuso orario Europe/Rome."""
     st.session_state.cena_effettuata = True
     st.session_state.ora_cena = ora_roma_adesso()
 
 
 def callback_annulla_cena() -> None:
-    """Annulla la registrazione della cena e azzera l'orario."""
     st.session_state.cena_effettuata = False
     st.session_state.ora_cena = None
 
 
 def callback_sincronizza_garmin() -> None:
     """
-    Aggancia qui la tua integrazione reale con Garmin Connect (es. garminconnect).
-    Aggiorna l'orario di ultima sincronizzazione.
+    Aggancia qui la chiamata reale a Garmin Connect quando scarichi i dati.
     """
     st.session_state.ultimo_sinc_garmin = ora_roma_adesso()
 
@@ -168,23 +229,16 @@ def callback_sincronizza_garmin() -> None:
 # SEZIONI DELL'INTERFACCIA UTENTE
 # ==============================================================================
 def render_intestazione() -> None:
-    """Mostra titolo, data operativa e promemoria sintetico dei parametri."""
     st.title("Monitoraggio Quotidiano — Garmin & Huawei")
     st.caption(
         f"Data: {st.session_state.data_riferimento} (Europe/Rome) • "
         f"49 anni • 166 cm • Obiettivo: riduzione girovita e peso • "
-        f" tetto {LIMITE_KCAL_GIORNALIERO} kcal • Zero carne bianca"
+        f"Limite: {LIMITE_KCAL_GIORNALIERO} kcal • Zero carne bianca"
     )
 
 
 def render_sezione_cena() -> None:
-    """Renderizza i pulsanti dedicati per la cena."""
     st.subheader("1. Cena")
-    st.write(
-        "Premi **Ho Cenato** nel momento in cui ceni per salvare l'orario esatto del clic. "
-        "Se non premi nulla, resta non registrata (`False` / `None`)."
-    )
-
     col_sinistra, col_destra = st.columns(2)
     with col_sinistra:
         st.button(
@@ -204,11 +258,10 @@ def render_sezione_cena() -> None:
     if st.session_state.cena_effettuata:
         st.success(f"Cena registrata alle **{st.session_state.ora_cena}** (ora del clic).")
     else:
-        st.info("Cena non registrata (`cena_effettuata = False`, `ora_cena = None`).")
+        st.info("Cena non registrata (cena_effettuata = False, ora_cena = None).")
 
 
 def render_sezione_peso_e_misure() -> None:
-    """Renderizza il form unificato per peso (kg) e misure corporee (cm), inclusa coscia."""
     st.subheader("2. Peso e Misure (cm)")
     misure = st.session_state.misure_salvate
 
@@ -249,8 +302,7 @@ def render_sezione_peso_e_misure() -> None:
                 placeholder="es. 98.0",
             )
 
-        invia_misure = st.form_submit_button("Salva peso e misure")
-        if invia_misure:
+        if st.form_submit_button("Salva peso e misure", use_container_width=True):
             ora_salvataggio = ora_roma_adesso()
             st.session_state.misure_salvate = {
                 "ora_aggiornamento": ora_salvataggio,
@@ -263,7 +315,7 @@ def render_sezione_peso_e_misure() -> None:
 
     if misure.get("ora_aggiornamento"):
         st.caption(
-            f"Ultimo aggiornamento misure ({misure['ora_aggiornamento']}): "
+            f"Ultimo aggiornamento ({misure['ora_aggiornamento']}): "
             f"Peso: {misure.get('peso_kg')} kg | "
             f"Girovita: {misure.get('girovita_cm')} cm | "
             f"Coscia: {misure.get('coscia_cm')} cm | "
@@ -272,14 +324,9 @@ def render_sezione_peso_e_misure() -> None:
 
 
 def render_sezione_huawei() -> tuple[dict[str, Any], int]:
-    """
-    Renderizza il form Huawei Health (stress come ultimo valore inviato per Huawei,
-    calorie e bicchieri di vino a ~100 kcal ciascuno).
-    Restituisce il quadro stress Huawei e le kcal del vino.
-    """
     st.subheader("3. Huawei Health (Stress, Calorie e Vino)")
     st.caption(
-        "Per Huawei Health viene considerato l'ultimo valore inviato nella giornata "
+        "Per lo stress Huawei viene tenuto in considerazione sempre l'ultimo valore inviato "
         "(poiché l'app Huawei calcola già la media aggiornata)."
     )
 
@@ -312,8 +359,7 @@ def render_sezione_huawei() -> tuple[dict[str, Any], int]:
                 value=int(st.session_state.bicchieri_vino or 0),
             )
 
-        salva_huawei = st.form_submit_button("Registra dati Huawei")
-        if salva_huawei:
+        if st.form_submit_button("Registra dati Huawei", use_container_width=True):
             ora_invio = ora_roma_adesso()
             st.session_state.ultimo_aggiornamento_huawei = ora_invio
             st.session_state.calorie_huawei = calorie_huawei_val
@@ -332,7 +378,7 @@ def render_sezione_huawei() -> tuple[dict[str, Any], int]:
     col_m1, col_m2, col_m3 = st.columns(3)
     with col_m1:
         st.metric(
-            label="Stress Huawei attivo (ultimo invio)",
+            label="Stress Huawei (ultimo invio)",
             value=(
                 str(quadro_stress["stress_huawei_attivo"])
                 if quadro_stress["stress_huawei_attivo"] is not None
@@ -374,7 +420,6 @@ def render_sezione_huawei() -> tuple[dict[str, Any], int]:
 
 
 def render_sezione_garmin() -> None:
-    """Renderizza la sezione dedicata alla sincronizzazione Garmin Connect."""
     st.subheader("4. Garmin Connect")
     st.button(
         "Sincronizza Garmin",
@@ -390,7 +435,6 @@ def render_sezione_garmin() -> None:
 
 
 def render_riepilogo_json(quadro_stress: dict[str, Any], kcal_vino: int) -> None:
-    """Mostra il riepilogo strutturato dello stato corrente della giornata."""
     st.subheader("5. Riepilogo Stato Giornaliero")
     st.json(
         {
@@ -424,7 +468,9 @@ def main() -> None:
         page_icon="⏱️",
         layout="centered",
     )
+    applica_stile_alto_contrasto()
     inizializza_stato_sessione()
+
     render_intestazione()
     st.divider()
 
