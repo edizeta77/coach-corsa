@@ -13,13 +13,13 @@ st.set_page_config(page_title="Il mio diario atletico", page_icon="🏃", layout
 st.markdown("""
 <style>
 .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
-    background-color: #f4f6f9 !important;
+    background-color: #f3f5f8 !important;
     color: #090d16 !important;
     opacity: 1 !important;
 }
 .block-container {
-    padding-top: 1.2rem !important;
-    padding-bottom: 2.5rem !important;
+    padding-top: 1.3rem !important;
+    padding-bottom: 2.8rem !important;
     max-width: 780px !important;
 }
 [data-testid="stMarkdownContainer"],
@@ -38,8 +38,8 @@ st.markdown("""
     background-color: #e2e8f0 !important;
     color: #090d16 !important;
     border: 1px solid #94a3b8 !important;
-    padding: 2px 6px !important;
-    border-radius: 6px !important;
+    padding: 2px 7px !important;
+    border-radius: 8px !important;
 }
 [data-testid="stAlert"],
 [data-testid="stAlert"] > div,
@@ -51,59 +51,60 @@ st.markdown("""
     background-color: #e2e8f0 !important;
     color: #090d16 !important;
     border-color: #64748b !important;
+    border-radius: 14px !important;
     opacity: 1 !important;
 }
 
-/* Card form e contenitori moderni */
+/* Card form e contenitori moderni ispirati al mockup */
 [data-testid="stForm"] {
     background-color: #ffffff !important;
-    border: 1.5px solid #cbd5e1 !important;
-    border-radius: 14px !important;
-    padding: 14px 16px !important;
-    margin-bottom: 12px !important;
-    box-shadow: 0 3px 10px rgba(9, 13, 22, 0.05) !important;
+    border: 1.5px solid #d1d9e4 !important;
+    border-radius: 18px !important;
+    padding: 16px 18px !important;
+    margin-bottom: 14px !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
 }
 [data-testid="stVerticalBlockBorderWrapper"] {
     background-color: #ffffff !important;
-    border: 1.5px solid #cbd5e1 !important;
-    border-radius: 14px !important;
-    box-shadow: 0 3px 10px rgba(9, 13, 22, 0.05) !important;
+    border: 1.5px solid #d1d9e4 !important;
+    border-radius: 18px !important;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
 }
 
 .hero-banner {
-    background: linear-gradient(125deg, #090d16 0%, #065f46 58%, #0f766e 100%);
+    background: linear-gradient(130deg, #0b1324 0%, #065f46 58%, #0d9488 100%);
     color: #ffffff !important;
-    border-radius: 18px;
-    padding: 20px 22px;
-    margin-bottom: 16px;
+    border-radius: 22px;
+    padding: 22px 24px;
+    margin-bottom: 18px;
     border: 1.5px solid #090d16;
-    box-shadow: 0 8px 20px rgba(9, 13, 22, 0.14);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
 }
 .hero-title {
-    font-size: 23px;
+    font-size: 25px;
     font-weight: 800;
     margin: 0;
-    letter-spacing: -0.3px;
+    letter-spacing: -0.4px;
     color: #ffffff !important;
 }
 .hero-sub {
-    font-size: 13px;
+    font-size: 13.5px;
     font-weight: 600;
     color: #ecfdf5 !important;
-    margin-top: 5px;
+    margin-top: 6px;
 }
 
 div.stButton > button,
 div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
-    border-radius: 11px;
+    border-radius: 999px;
     font-weight: 700;
     font-size: 13.5px;
-    padding: 0.62rem 1rem;
+    padding: 0.65rem 1.1rem;
     background-color: #065f46 !important;
     color: #ffffff !important;
     border: 1.5px solid #044e3a !important;
-    box-shadow: 0 2px 6px rgba(6, 95, 70, 0.18);
+    box-shadow: 0 3px 8px rgba(6, 95, 70, 0.2);
     transition: all 0.15s ease;
     opacity: 1 !important;
 }
@@ -124,22 +125,22 @@ div[data-testid="stFormSubmitButton"] > button * {
 
 div[data-testid="stButton"] button[kind="secondary"],
 div.stButton > button[kind="secondary"] {
-    background-color: #e0f2fe !important;
-    color: #090d16 !important;
-    border: 1.5px solid #0284c7 !important;
-    box-shadow: 0 2px 5px rgba(2, 132, 199, 0.1) !important;
+    background-color: #1e293b !important;
+    color: #ffffff !important;
+    border: 1.5px solid #0f172a !important;
+    box-shadow: 0 3px 8px rgba(15, 23, 42, 0.15) !important;
 }
 div[data-testid="stButton"] button[kind="secondary"]:hover,
 div.stButton > button[kind="secondary"]:hover {
-    background-color: #bae6fd !important;
-    color: #090d16 !important;
-    border-color: #0369a1 !important;
+    background-color: #0f172a !important;
+    color: #ffffff !important;
+    border-color: #020617 !important;
 }
 div[data-testid="stButton"] button[kind="secondary"] *,
 div.stButton > button[kind="secondary"] * {
     border: none !important;
     background: transparent !important;
-    color: #090d16 !important;
+    color: #ffffff !important;
     box-shadow: none !important;
     outline: none !important;
 }
@@ -151,19 +152,19 @@ div.stButton > button[kind="secondary"] * {
     flex-wrap: wrap;
     gap: 8px;
     background-color: #ffffff !important;
-    border: 1.5px solid #cbd5e1;
+    border: 1.5px solid #d1d9e4;
     border-left: 6px solid #065f46;
-    border-radius: 14px;
-    padding: 11px 15px;
-    margin-top: 14px;
-    margin-bottom: 8px;
-    box-shadow: 0 2px 6px rgba(9, 13, 22, 0.05);
+    border-radius: 16px;
+    padding: 12px 16px;
+    margin-top: 16px;
+    margin-bottom: 9px;
+    box-shadow: 0 3px 8px rgba(15, 23, 42, 0.04);
 }
 .sec-head-dark {
     border-left-color: #0f172a;
 }
 .sec-title {
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 800;
     color: #090d16 !important;
 }
@@ -173,44 +174,44 @@ div.stButton > button[kind="secondary"] * {
     color: #065f46 !important;
     background-color: #ecfdf5;
     border: 1px solid #059669;
-    padding: 3px 10px;
+    padding: 4px 11px;
     border-radius: 999px;
 }
 
 .badge-info {
     background-color: #ffffff !important;
     color: #090d16 !important;
-    border: 1.5px solid #cbd5e1;
+    border: 1.5px solid #d1d9e4;
     border-left: 6px solid #0284c7;
-    border-radius: 12px;
-    padding: 10px 14px;
+    border-radius: 14px;
+    padding: 11px 15px;
     font-weight: 600;
     font-size: 13px;
     margin-top: 10px;
     margin-bottom: 12px;
-    box-shadow: 0 2px 6px rgba(9, 13, 22, 0.04);
+    box-shadow: 0 3px 8px rgba(15, 23, 42, 0.04);
     opacity: 1 !important;
 }
 .box-post-corsa {
     background-color: #ecfdf5 !important;
     border: 1.5px solid #059669;
     border-left: 6px solid #065f46;
-    border-radius: 14px;
-    padding: 12px 15px;
+    border-radius: 16px;
+    padding: 13px 16px;
     margin-top: 10px;
     margin-bottom: 12px;
     color: #090d16 !important;
-    box-shadow: 0 2px 6px rgba(6, 95, 70, 0.08);
+    box-shadow: 0 3px 8px rgba(6, 95, 70, 0.08);
     opacity: 1 !important;
 }
 .counter-card {
     background: #ffffff !important;
-    border: 1.5px solid #cbd5e1;
-    border-radius: 16px;
-    padding: 16px 18px;
-    margin-top: 8px;
-    margin-bottom: 14px;
-    box-shadow: 0 4px 12px rgba(9, 13, 22, 0.06);
+    border: 1.5px solid #d1d9e4;
+    border-radius: 18px;
+    padding: 18px 20px;
+    margin-top: 10px;
+    margin-bottom: 16px;
+    box-shadow: 0 5px 15px rgba(15, 23, 42, 0.06);
 }
 .counter-header {
     display: flex;
@@ -218,24 +219,24 @@ div.stButton > button[kind="secondary"] * {
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 13px;
 }
 .counter-title {
-    font-size: 15px;
+    font-size: 15.5px;
     font-weight: 800;
     color: #090d16 !important;
 }
 .counter-pill {
     font-size: 12px;
     font-weight: 700;
-    padding: 3px 11px;
+    padding: 4px 12px;
     border-radius: 999px;
 }
 .counter-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 9px;
-    margin-bottom: 10px;
+    gap: 10px;
+    margin-bottom: 11px;
 }
 @media (max-width: 640px) {
     .counter-grid {
@@ -245,8 +246,8 @@ div.stButton > button[kind="secondary"] * {
 .counter-tile {
     background-color: #f8fafc !important;
     border: 1.5px solid #cbd5e1;
-    border-radius: 12px;
-    padding: 10px 11px;
+    border-radius: 14px;
+    padding: 11px 12px;
     text-align: center;
 }
 .counter-tile-label {
@@ -256,7 +257,7 @@ div.stButton > button[kind="secondary"] * {
     margin-bottom: 3px;
 }
 .counter-tile-val {
-    font-size: 17px;
+    font-size: 18px;
     font-weight: 800;
     color: #090d16 !important;
 }
@@ -272,9 +273,9 @@ div.stButton > button[kind="secondary"] * {
     color: #090d16 !important;
     background-color: #f1f5f9 !important;
     border: 1px solid #cbd5e1;
-    border-radius: 10px;
-    padding: 8px 12px;
-    margin-top: 9px;
+    border-radius: 12px;
+    padding: 9px 13px;
+    margin-top: 10px;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -330,7 +331,7 @@ PROFILO_UTENTE = """
 - Obiettivo secondario: Miglioramento graduale del passo senza accumulare fatica eccessiva.
 - Frequenza corsa: Alternare uscite intense e uscite piu tranquille/recupero; curare il movimento leggero quotidiano (camminate) nei giorni in cui non si corre.
 - Fonte dati attivita e salute: Garmin Connect e inserimenti manuali/smartwatch Huawei (peso, misure, calorie e stress).
-- Regola cronologia stress con data e ora: Ogni rilevazione di stress (Huawei o Garmin) ha una marca temporale (data e ora). Usa sempre 'stress_ultimo_aggiornato' come ultimo valore rilevato in ordine cronologico, valutando anche la sequenza giornaliera ('log_stress_giornaliero', es. Huawei prima della corsa -> Garmin durante/dopo corsa -> Huawei) e calcolando il quadro giornaliero. Se Huawei non e stato inserito oggi, usa solo Garmin.
+- Regola calcolo stress: Ogni rilevazione di stress (Huawei o Garmin) ha una marca temporale (data e ora). Il valore giornaliero complessivo ('stress_media_giornaliera') e la media aritmetica semplice di tutti i valori di stress comunicati nella giornata ('log_stress_giornaliero'), affiancato dall'ultimo valore rilevato ('stress_ultimo_aggiornato') per valutare lo stato attuale. Se Huawei non e stato inserito oggi, usa solo Garmin.
 - Regola Huawei sui passi/calorie: L'atleta ha preferito inserire le calorie consumate per Huawei; quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai ricordargli o rimproverargli che non ha fatto passi.
 - Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
 """
@@ -467,6 +468,7 @@ def registra_rilevazione_stress_in_log(fonte, valore, minuti=0, timestamp_str=No
 
 
 def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
+    """Calcola la media aritmetica semplice di tutti i valori stress comunicati oggi e traccia l'ultimo rilevato."""
     oggi_it = get_now_italia().date().isoformat()
     s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
     hw = hw_dict if isinstance(hw_dict, dict) else carica_dati_huawei()
@@ -491,6 +493,28 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
             log_oggi.append({"data_ora": ts_gm, "fonte": "Garmin", "valore": stress_gm, "minuti": min_gm})
         log_oggi.sort(key=lambda x: x.get("data_ora", ""))
 
+    valori_raccolti = [x["valore"] for x in log_oggi if isinstance(x.get("valore"), int) and x["valore"] > 0]
+    if not valori_raccolti:
+        if ha_hw:
+            valori_raccolti.append(stress_hw)
+        if ha_gm:
+            valori_raccolti.append(stress_gm)
+
+    if not valori_raccolti:
+        return {
+            "ultimo_valore": None,
+            "ultimo_fonte": None,
+            "ultimo_data_ora": None,
+            "valore_giornaliero": None,
+            "numero_rilevazioni": 0,
+            "sequenza": "Nessun dato",
+            "dettaglio_breve": "Nessun dato stress",
+            "log_giornaliero": []
+        }
+
+    # Media aritmetica semplice dei valori stress comunicati oggi
+    media_semplice = int(round(sum(valori_raccolti) / len(valori_raccolti)))
+
     if log_oggi:
         ultimo_ev = log_oggi[-1]
         ultimo_val = ultimo_ev["valore"]
@@ -505,50 +529,26 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
             ultimo_val, ultimo_fonte, ultimo_ts = stress_gm, "Garmin", ts_gm or format_timestamp_italia()
     elif ha_hw:
         ultimo_val, ultimo_fonte, ultimo_ts = stress_hw, "Huawei", ts_hw or format_timestamp_italia()
-    elif ha_gm:
+    else:
         ultimo_val, ultimo_fonte, ultimo_ts = stress_gm, "Garmin", ts_gm or format_timestamp_italia()
-    else:
-        return {
-            "ultimo_valore": None,
-            "ultimo_fonte": None,
-            "ultimo_data_ora": None,
-            "valore_giornaliero": None,
-            "sequenza": "Nessun dato",
-            "dettaglio_breve": "Nessun dato stress",
-            "log_giornaliero": []
-        }
 
-    sequenza_str = " → ".join([f"{ev['fonte']} {ev['valore']} ({ev['data_ora'][11:16]})" for ev in log_oggi]) if log_oggi else f"{ultimo_fonte} {ultimo_val}"
-
-    if log_oggi and len(log_oggi) >= 2:
-        media_semplice = int(round(sum(x["valore"] for x in log_oggi) / len(log_oggi)))
-        valore_giornaliero = int(round((media_semplice * 0.6) + (ultimo_val * 0.4)))
-    elif ha_hw and ha_gm:
-        if min_gm >= 300:
-            valore_giornaliero = int(round((stress_hw * 0.35) + (stress_gm * 0.65)))
-        elif min_gm >= 90:
-            valore_giornaliero = int(round((stress_hw * 0.50) + (stress_gm * 0.50)))
-        else:
-            valore_giornaliero = int(round((stress_hw * 0.65) + (stress_gm * 0.35)))
-    elif ha_gm and not ha_hw:
-        valore_giornaliero = stress_gm
-    else:
-        valore_giornaliero = stress_hw
+    sequenza_str = (
+        " → ".join([f"{ev['fonte']} {ev['valore']} ({ev['data_ora'][11:16]})" for ev in log_oggi])
+        if log_oggi else f"{ultimo_fonte} {ultimo_val}"
+    )
 
     ora_brevetto = ultimo_ts[11:16] if len(str(ultimo_ts)) >= 16 else ""
-    if ha_hw and ha_gm:
-        dettaglio_breve = f"Ultimo: {ultimo_val} ({ultimo_fonte} {ora_brevetto}) • Giorno: {valore_giornaliero}"
-    elif ha_gm and not ha_hw:
-        min_txt = f" • {min_gm} min" if min_gm > 0 else ""
-        dettaglio_breve = f"Solo Garmin: {stress_gm} ({ora_brevetto}{min_txt})"
+    if len(valori_raccolti) >= 2:
+        dettaglio_breve = f"Media oggi: {media_semplice} ({len(valori_raccolti)} ril.) • Ultimo: {ultimo_val} ({ultimo_fonte} {ora_brevetto})"
     else:
-        dettaglio_breve = f"Solo Huawei: {stress_hw} ({ora_brevetto})"
+        dettaglio_breve = f"Stress: {media_semplice} ({ultimo_fonte} {ora_brevetto})"
 
     return {
         "ultimo_valore": ultimo_val,
         "ultimo_fonte": ultimo_fonte,
         "ultimo_data_ora": ultimo_ts,
-        "valore_giornaliero": valore_giornaliero,
+        "valore_giornaliero": media_semplice,
+        "numero_rilevazioni": len(valori_raccolti),
         "sequenza": sequenza_str,
         "dettaglio_breve": dettaglio_breve,
         "log_giornaliero": log_oggi
@@ -566,11 +566,11 @@ def get_body_battery_attiva(salute_dict=None):
 
 def calcola_stato_stress_energia_reale(quadro_stress, bb_val):
     q = quadro_stress if isinstance(quadro_stress, dict) else {}
+    media_val = q.get("valore_giornaliero")
     ultimo_val = q.get("ultimo_valore")
-    giorno_val = q.get("valore_giornaliero")
     dettaglio_breve = q.get("dettaglio_breve") or "Dato non rilevato"
 
-    stress_rif = ultimo_val if isinstance(ultimo_val, int) and ultimo_val > 0 else giorno_val
+    stress_rif = media_val if isinstance(media_val, int) and media_val > 0 else ultimo_val
     ha_stress = isinstance(stress_rif, int) and stress_rif > 0
     ha_bb = isinstance(bb_val, int) and bb_val >= 0
 
@@ -611,11 +611,11 @@ def calcola_led_dimagrimento_coerente(deficit_kcal, cal_hw, cal_garmin, quadro_s
     if diff_def < -350 and saldo_1600 < -350:
         return "ROSSO"
 
-    if ha_stress and stress_rif >= 52:
+    if ha_stress and stress_rif >= 50:
         return "GIALLO"
 
     if saldo_1600 >= 0 or diff_def >= -150:
-        if ha_stress and stress_rif >= 40:
+        if ha_stress and stress_rif >= 38:
             return "GIALLO"
         return "VERDE"
 
@@ -786,6 +786,7 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
         dati_dict["stress_ultimo_fonte"] = quadro["ultimo_fonte"]
         dati_dict["stress_ultimo_data_ora"] = quadro["ultimo_data_ora"]
     if quadro.get("valore_giornaliero") is not None:
+        dati_dict["stress_media_giornaliera"] = quadro["valore_giornaliero"]
         dati_dict["stress_valore_giornaliero"] = quadro["valore_giornaliero"]
     dati_dict["sequenza_stress_giornaliero"] = quadro.get("sequenza")
     dati_dict["log_stress_giornaliero"] = quadro.get("log_giornaliero")
@@ -971,9 +972,9 @@ def salva_registrazione_corporea(peso, addome=None, vita=None, collo=None, regis
     nuovo_record = {
         "data": oggi_it,
         "peso_kg": round(float(peso), 2),
-        "addome_cm": round(addome_val, 1) if addome_val is not None else None,
-        "vita_cm": round(vita_val, 1) if vita_val is not None else None,
-        "collo_cm": round(collo_val, 1) if collo_val is not None else None,
+        "addome_cm": round(addome_val, 2) if addome_val is not None else None,
+        "vita_cm": round(vita_val, 2) if vita_val is not None else None,
+        "collo_cm": round(collo_val, 2) if collo_val is not None else None,
         "massa_grassa_stima_perc": massa_grassa,
         "data_rilevazione_cm": data_cm
     }
@@ -1384,9 +1385,9 @@ def render_led(titolo, colore, descrizione):
     }
     luce, bordo, sfondo = mappa.get(colore.upper(), ("#1e293b", "#64748b", "#ffffff"))
     box = (
-        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:14px;'
-        f'padding:13px 15px;display:flex;align-items:center;gap:12px;height:100%;'
-        f'box-shadow:0 2px 6px rgba(9,13,22,0.05);opacity:1;">'
+        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:16px;'
+        f'padding:14px 16px;display:flex;align-items:center;gap:12px;height:100%;'
+        f'box-shadow:0 3px 10px rgba(15,23,42,0.05);opacity:1;">'
         f'<div style="width:16px;height:16px;min-width:16px;'
         f'border-radius:50%;background-color:{luce};">'
         f'</div><div><b style="color:#090d16;font-size:14px;">{titolo}</b><br>'
@@ -1403,8 +1404,8 @@ def render_batteria_stress(colore, livello_perc, descrizione):
     }
     luce, bordo, sfondo = mappa.get(colore.upper(), ("#1e293b", "#64748b", "#ffffff"))
     box = (
-        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:14px;'
-        f'padding:13px 15px;height:100%;box-shadow:0 2px 6px rgba(9,13,22,0.05);opacity:1;">'
+        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:16px;'
+        f'padding:14px 16px;height:100%;box-shadow:0 3px 10px rgba(15,23,42,0.05);opacity:1;">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
         f'<b style="color:#090d16;font-size:14px;">Energia &amp; Stress</b>'
         f'<span style="font-size:12px;font-weight:800;color:{luce};">{livello_perc}</span></div>'
@@ -1490,12 +1491,12 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "REGOLA STRESS CON DATA, ORA E SEQUENZA: Usa 'stress_ultimo_aggiornato' (con 'stress_ultimo_fonte' e 'stress_ultimo_data_ora'), 'stress_valore_giornaliero' e 'sequenza_stress_giornaliero' ('log_stress_giornaliero'). Se Huawei non e stato inserito oggi, basati solo su Garmin; se c'e la sequenza Huawei -> Garmin -> Huawei, fai i calcoli della giornata considerando quell'ordine temporale.\n"
+        "REGOLA STRESS (MEDIA GIORNALIERA + ULTIMO VALORE): Usa 'stress_media_giornaliera' (media aritmetica semplice dei valori stress comunicati oggi), 'stress_ultimo_aggiornato' (con 'stress_ultimo_fonte' e 'stress_ultimo_data_ora') e 'sequenza_stress_giornaliero' ('log_stress_giornaliero'). Se Huawei non e stato inserito oggi, basati solo su Garmin.\n"
         "REGOLA CARICO E MOVIMENTO: Se l'atleta corre con intensita elevata troppo spesso e lo stress o la fatica restano alti, invitalo ad alternare corse piu tranquille e a curare il movimento leggero quotidiano (camminate) nei giorni senza corsa.\n"
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal' (Huawei + Garmin), 'differenza_caricate_meno_deficit_kcal' (calorie caricate - deficit impostato) e 'saldo_rispetto_1600_kcal' (differenza + 1600). Indica chiaramente se l'atleta ha gia raggiunto/superato l'obiettivo 1600 o quante calorie mancano.\n"
         "REGOLA ALIMENTARE: Vietata la carne bianca (pollo, tacchino, coniglio). Se consigli cosa mangiare tra le 8:00 e le 14:00 o tra le 17:00 e le 20:00, considera che a cena l'atleta beve abitualmente vino e a volte mangia taralli, quindi vanno conteggiati dentro il budget senza sforare le 1600 kcal.\n"
-        "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'. Se un valore non e presente, non inventarlo.\n"
+        "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee' (valutando il trend settimanale). Se un valore non e presente, non inventarlo.\n"
         "FORMATO OBBLIGATORIO: Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (senza testo fuori dal JSON) con queste chiavi esatte:\n"
         '{"led_dimagrimento": "VERDE|GIALLO|ROSSO", "led_allenamento": "VERDE|GIALLO|ROSSO", "termometro_stress": "VERDE|GIALLO|ROSSO", "consiglio_post_corsa": "testo o NESSUNO", "analisi": "testo in Markdown"}'
     )
@@ -1509,7 +1510,7 @@ def analyze_complete_day(dati_json):
             "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
             "1. **Resoconto Totale, Contatore Deficit e Obiettivo 1600 Kcal:**\n"
             "2. **Previsione Peso di Domattina (In Kg Esatti):**\n"
-            "3. **Recupero Notturno, Ultimo Stress (Data/Ora) e Sequenza Giornaliera:**\n"
+            "3. **Recupero Notturno, Media Stress Oggi e Sequenza:**\n"
             "4. **Piano per Domani (Corsa o Riposo e Movimento Leggero):**"
         )
         return call_gemini_with_fallback(prompt)
@@ -1522,7 +1523,7 @@ def analyze_complete_day(dati_json):
         "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
         "1. **Contatore Calorie (Huawei + Garmin), Deficit e Saldo Obiettivo 1600 Kcal:**\n"
         "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Con Vino e Taralli a Cena, Senza Carne Bianca):**\n"
-        "3. **Peso Mattutino, Misure Corporee e Calcolo Stress Giornaliero (Ultimo Valore, Data/Ora e Sequenza):**\n"
+        "3. **Peso Mattutino, Trend Misure e Media Stress Oggi (Ultimo Valore e Sequenza):**\n"
         "4. **Prossima Corsa (Quando, Ritmo e Movimento Leggero):**"
     )
     return call_gemini_with_fallback(prompt)
@@ -1531,7 +1532,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando sempre il tetto di 1600 kcal giornaliere, tenendo conto dell'ultimo valore di stress con data e ora e della sequenza giornaliera, e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando sempre il tetto di 1600 kcal giornaliere, tenendo conto della media dei valori di stress comunicati oggi e dell'ultimo valore con data e ora, e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -1624,7 +1625,7 @@ def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin):
         f'<div class="counter-tile-sub">Differenza + 1600</div>'
         f'</div>'
         f'</div>'
-        f'<div style="width:100%;height:9px;background-color:#cbd5e1;border:1px solid #64748b;border-radius:999px;overflow:hidden;">'
+        f'<div style="width:100%;height:10px;background-color:#cbd5e1;border:1px solid #64748b;border-radius:999px;overflow:hidden;">'
         f'<div style="width:{perc_barra:.1f}%;height:100%;background-color:{accent};border-radius:999px;transition:width 0.25s ease;"></div>'
         f'</div>'
         f'<div class="counter-formula">'
@@ -1655,6 +1656,7 @@ def avvia_app():
 
         calorie_garmin_oggi = get_calorie_garmin_attuali()
         quadro_stress_oggi = calcola_quadro_stress_cronologico(st.session_state.get("salute_oggi"), huawei_oggi)
+        media_stress_val = quadro_stress_oggi.get("valore_giornaliero")
         ultimo_stress_val = quadro_stress_oggi.get("ultimo_valore")
         ultimo_stress_ts = quadro_stress_oggi.get("ultimo_data_ora")
 
@@ -1701,7 +1703,7 @@ def avvia_app():
         bf_stima_att = calcola_massa_grassa(peso_default, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
 
         # 1. PESO E MISURE
-        addome_txt = f"{addome_reale} cm" if addome_reale is not None else "—"
+        addome_txt = f"{addome_reale:.2f} cm" if addome_reale is not None else "—"
         bf_txt = f"{bf_stima_att}%" if bf_stima_att is not None else "—"
         st.markdown(
             f'<div class="sec-head">'
@@ -1720,17 +1722,17 @@ def avvia_app():
             with c_pm2:
                 in_addome_uni = st.number_input(
                     "Addome (cm)", min_value=0.0, max_value=160.0,
-                    value=addome_reale if addome_reale is not None else 0.0, step=1.0
+                    value=addome_reale if addome_reale is not None else 0.0, step=0.1, format="%.2f"
                 )
             with c_pm3:
                 in_vita_uni = st.number_input(
                     "Vita (cm)", min_value=0.0, max_value=160.0,
-                    value=vita_reale if vita_reale is not None else 0.0, step=1.0
+                    value=vita_reale if vita_reale is not None else 0.0, step=0.1, format="%.2f"
                 )
             with c_pm4:
                 in_collo_uni = st.number_input(
                     "Collo (cm)", min_value=0.0, max_value=60.0,
-                    value=collo_reale if collo_reale is not None else 0.0, step=1.0
+                    value=collo_reale if collo_reale is not None else 0.0, step=0.1, format="%.2f"
                 )
 
             c_chk1, c_chk2 = st.columns(2)
@@ -1806,9 +1808,9 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
-        # 2. CALORIE E STRESS (CON DATA, ORA E SEQUENZA)
-        ora_ultimo_txt = f" ({ultimo_stress_ts[11:16]})" if isinstance(ultimo_stress_ts, str) and len(ultimo_stress_ts) >= 16 else ""
-        stress_badge_txt = f"Ultimo stress: {ultimo_stress_val}{ora_ultimo_txt}" if ultimo_stress_val is not None else "Ultimo stress: —"
+        # 2. CALORIE E STRESS (MEDIA VALORI STRESS COMUNICATI)
+        ora_ultimo_txt = f" • Ultimo {ultimo_stress_val} ({ultimo_stress_ts[11:16]})" if isinstance(ultimo_stress_ts, str) and len(ultimo_stress_ts) >= 16 and ultimo_stress_val is not None else ""
+        stress_badge_txt = f"Media stress: {media_stress_val}{ora_ultimo_txt}" if media_stress_val is not None else "Stress: —"
         st.markdown(
             f'<div class="sec-head">'
             f'<span class="sec-title">2. Calorie &amp; Stress</span>'
@@ -1840,7 +1842,7 @@ def avvia_app():
 
         if salva_cs:
             dati_salvati = salva_dati_huawei(in_calorie_uni, in_stress_uni)
-            aggiorna_analisi_dopo_inserimento("Registro data/ora Huawei e ricalcolo analisi giornaliera...")
+            aggiorna_analisi_dopo_inserimento("Registro data/ora Huawei e ricalcolo media stress e analisi...")
             st.session_state["messaggio_aggiornamento"] = (
                 f"Salvato Huawei alle {dati_salvati['aggiornato_alle']}: "
                 f"{int(in_calorie_uni)} kcal • Stress {int(in_stress_uni)}."
@@ -1848,7 +1850,7 @@ def avvia_app():
             st.rerun()
 
         if quadro_stress_oggi.get("log_giornaliero"):
-            st.caption(f"Cronologia stress oggi: {quadro_stress_oggi['sequenza']}")
+            st.caption(f"Cronologia stress oggi (Media: {quadro_stress_oggi['valore_giornaliero']}): {quadro_stress_oggi['sequenza']}")
 
         render_contatore_dinamico(deficit_attuale, calorie_hw_default, calorie_garmin_oggi)
 
@@ -2032,7 +2034,7 @@ def avvia_app():
 
         if st.session_state.get('salute_oggi') or st.session_state.get('runs') or st.session_state.get('ultima_analisi'):
             st.markdown("### Chiedi al Coach")
-            domanda = st.text_input("Domanda su calorie, ultimo stress, sequenza giornaliera, peso o corsa:")
+            domanda = st.text_input("Domanda su calorie, media stress, sequenza giornaliera, peso o corsa:")
             if st.button("Invia domanda", type="primary"):
                 if domanda.strip():
                     with st.spinner("Risposta in corso..."):
