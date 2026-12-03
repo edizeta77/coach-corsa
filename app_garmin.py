@@ -344,8 +344,11 @@ PROFILO_UTENTE = """
 - Obiettivo primario: Dimagrimento con attenzione particolare alla riduzione del girovita/pancia, controllo del cortisolo, riduzione della ritenzione idrica e recupero.
 - Obiettivo secondario: Miglioramento graduale del passo senza accumulare fatica eccessiva.
 - Frequenza corsa: Alternare uscite intense e uscite piu tranquille/recupero; curare il movimento leggero quotidiano (camminate) nei giorni in cui non si corre.
-- Fonte dati attivita e salute: Garmin Connect e inserimenti manuali/smartwatch Huawei (peso, misure incluso addome/vita/collo/coscia/braccio, calorie, stress, bicchieri di vino pranzo/cena, orario cena solo se diverso da --:--).
-- Regola chiusura giornata = orario in cui va a letto: Quando 'giornata_conclusa_vado_a_letto' e True, l'orario 'ora_letto_da_chiusura' corrisponde al momento esatto in cui l'atleta sta andando a dormire. Se 'ora_cena_inserita' e True, valuta le ore passate tra 'ora_cena' e 'ora_letto_da_chiusura'. Se 'ora_cena_inserita' e False (cioe su --:--), significa che non ha cenato o non ha inserito l'orario di cena: non inventare alcun orario.
+- Fonte dati attivita e salute: Garmin Connect e inserimenti manuali/smartwatch Huawei (peso, misure incluso addome/vita/collo/coscia/braccio, calorie, stress, bicchieri di vino pranzo/cena, tasto cena).
+- Regola cena e chiusura giornata = orario in cui va a letto:
+  * La cena e registrata SOLO se l'atleta ha premuto il tasto 'Ho Cenato' ('cena_effettuata' = True).
+  * Se 'cena_effettuata' e False, NON ha cenato: 'ora_cena' e None e NON devi mai inventare o ipotizzare alcun orario di cena (neppure se chiude la giornata alle 21:00 o a qualsiasi altra ora).
+  * Quando 'giornata_conclusa_vado_a_letto' e True, 'ora_letto_da_chiusura' e l'orario esatto in cui sta andando a dormire. Solo se 'cena_effettuata' e True e 'ora_cena' e presente, calcola le ore tra 'ora_cena' e 'ora_letto_da_chiusura'.
 - Regola vino, pancia e ritenzione: Il vino non conta solo come calorie (~100 kcal a bicchiere): l'alcol mette temporaneamente in pausa l'uso dei grassi a scopo energetico, favorisce ritenzione addominale e gonfiore, e se bevuto la sera (o vicino al sonno) disturba il riposo notturno e alza cortisolo e battito a riposo.
 - Regola calcolo stress: Ogni rilevazione di stress (Huawei o Garmin) ha una marca temporale (data e ora). Il valore giornaliero base e la media aritmetica semplice dei valori stress comunicati oggi ('stress_media_giornaliera'), affiancata dall'ultimo valore ('stress_ultimo_aggiornato') e dal carico effettivo ('stress_effettivo_con_alcol_e_sonno').
 - Regola Huawei sui passi/calorie: L'atleta ha preferito inserire le calorie consumate per Huawei; quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai ricordargli o rimproverargli che non ha fatto passi.
@@ -397,28 +400,28 @@ def parse_timestamp_sicuro(ts_str):
     return None
 
 
-def normalizza_input_ora_cena(ora_val):
-    """Restituisce (ora_str 'HH:MM', True) se valida, oppure ('--:--', False) se non inserita."""
+def normalizza_orario_cena_registrata(ora_val):
+    """Restituisce 'HH:MM' se valida, altrimenti None."""
     if isinstance(ora_val, dt_time):
-        return ora_val.strftime("%H:%M"), True
+        return ora_val.strftime("%H:%M")
     if ora_val is None:
-        return "--:--", False
+        return None
     s = str(ora_val).strip().replace(".", ":")
-    if not s or "-" in s or s.lower() in ("none", "n/d", "no", "non inserita"):
-        return "--:--", False
+    if not s or "-" in s or s.lower() in ("none", "n/d", "no"):
+        return None
     m = re.match(r"^(\d{1,2}):(\d{1,2})$", s)
     if not m:
-        return "--:--", False
+        return None
     hh = int(m.group(1))
     mm = int(m.group(2))
     if hh < 0 or hh > 23 or mm < 0 or mm > 59:
-        return "--:--", False
-    return f"{hh:02d}:{mm:02d}", True
+        return None
+    return f"{hh:02d}:{mm:02d}"
 
 
 def parse_orario_hhmm(ora_str, default_time=None):
-    ora_norm, ok = normalizza_input_ora_cena(ora_str)
-    if not ok:
+    ora_norm = normalizza_orario_cena_registrata(ora_str)
+    if not ora_norm:
         return default_time
     parti = ora_norm.split(":")
     return dt_time(int(parti[0]), int(parti[1]))
@@ -444,7 +447,7 @@ def calcola_ore_tra_cena_e_letto(ora_cena_str, ora_letto_str):
     return round(diff_min / 60.0, 2)
 
 
-def valuta_impatto_vino_e_orari(vino_pranzo, vino_cena, ora_cena_str):
+def valuta_impatto_vino_e_orari(vino_pranzo, vino_cena, cena_effettuata=False, ora_cena_str=None):
     vp = max(0, to_int_sicuro(vino_pranzo, 0))
     vc = max(0, to_int_sicuro(vino_cena, 0))
     tot_bicchieri = vp + vc
@@ -452,9 +455,13 @@ def valuta_impatto_vino_e_orari(vino_pranzo, vino_cena, ora_cena_str):
     kcal_vino_cena = vc * KCAL_PER_BICCHIERE_VINO
     kcal_vino_tot = tot_bicchieri * KCAL_PER_BICCHIERE_VINO
 
-    ora_cena_eff, ora_cena_ins = normalizza_input_ora_cena(ora_cena_str)
+    ha_cenato = bool(cena_effettuata)
+    ora_cena_eff = normalizza_orario_cena_registrata(ora_cena_str) if ha_cenato else None
+    if ha_cenato and not ora_cena_eff:
+        ora_cena_eff = get_now_italia().strftime("%H:%M")
+
     ora_letto_eff, chiusa_reale = get_orario_letto_effettivo()
-    ore_cena_letto = calcola_ore_tra_cena_e_letto(ora_cena_eff, ora_letto_eff) if (ora_cena_ins and chiusa_reale) else None
+    ore_cena_letto = calcola_ore_tra_cena_e_letto(ora_cena_eff, ora_letto_eff) if (ha_cenato and ora_cena_eff and chiusa_reale) else None
 
     penalita_stress = 0
     if vp >= 2:
@@ -481,11 +488,11 @@ def valuta_impatto_vino_e_orari(vino_pranzo, vino_cena, ora_cena_str):
         else:
             giudizio_orario = f"Cena {ora_cena_eff} → Letto {ora_letto_eff} ({ore_cena_letto:.1f} h): buon intervallo"
     elif chiusa_reale:
-        giudizio_orario = f"Letto {ora_letto_eff} • Cena --:--"
-    elif ora_cena_ins:
+        giudizio_orario = f"Letto {ora_letto_eff} • Nessuna cena"
+    elif ha_cenato and ora_cena_eff:
         giudizio_orario = f"Cena {ora_cena_eff}"
     else:
-        giudizio_orario = "Cena --:--"
+        giudizio_orario = "Nessuna cena"
 
     return {
         "vino_pranzo_bicchieri": vp,
@@ -499,9 +506,9 @@ def valuta_impatto_vino_e_orari(vino_pranzo, vino_cena, ora_cena_str):
             if (tot_bicchieri >= 2 or vc >= 2)
             else ("Moderato (freno temporaneo all'uso dei grassi)" if tot_bicchieri == 1 else "Nessun impatto alcolico")
         ),
-        "ora_cena_inserita": ora_cena_ins,
-        "ora_cena": ora_cena_eff if ora_cena_ins else "--:--",
-        "ora_letto_da_chiusura": ora_letto_eff if chiusa_reale else "Non ancora chiusa",
+        "cena_effettuata": ha_cenato,
+        "ora_cena": ora_cena_eff,
+        "ora_letto_da_chiusura": ora_letto_eff if chiusa_reale else None,
         "giornata_chiusa_a_letto": chiusa_reale,
         "ore_tra_cena_e_letto": ore_cena_letto,
         "giudizio_intervallo_serale": giudizio_orario,
@@ -605,6 +612,7 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
     impatto_serale = valuta_impatto_vino_e_orari(
         (hw or {}).get("vino_pranzo", 0),
         (hw or {}).get("vino_cena", 0),
+        (hw or {}).get("cena_effettuata", False),
         (hw or {}).get("ora_cena")
     )
     penalita_extra = impatto_serale["penalita_stress_alcol_e_orario"]
@@ -638,11 +646,11 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
     if impatto_serale["giornata_chiusa_a_letto"] and impatto_serale["ore_tra_cena_e_letto"] is not None:
         info_chiusura_txt = f"Letto {impatto_serale['ora_letto_da_chiusura']} ({impatto_serale['ore_tra_cena_e_letto']:.1f}h da cena {impatto_serale['ora_cena']})"
     elif impatto_serale["giornata_chiusa_a_letto"]:
-        info_chiusura_txt = f"Letto {impatto_serale['ora_letto_da_chiusura']} • Cena --:--"
-    elif impatto_serale["ora_cena_inserita"]:
+        info_chiusura_txt = f"Letto {impatto_serale['ora_letto_da_chiusura']} • Nessuna cena"
+    elif impatto_serale["cena_effettuata"] and impatto_serale["ora_cena"]:
         info_chiusura_txt = f"Cena {impatto_serale['ora_cena']}"
     else:
-        info_chiusura_txt = "Cena --:--"
+        info_chiusura_txt = "Nessuna cena"
 
     if not valori_raccolti:
         return {
@@ -888,15 +896,18 @@ def normalizza_dati_huawei(dati, oggi_it):
             "stress_huawei": None,
             "vino_pranzo": 0,
             "vino_cena": 0,
-            "ora_cena": "--:--",
-            "ora_cena_inserita": False,
+            "cena_effettuata": False,
+            "ora_cena": None,
             "aggiornato_alle": None
         }
     cal = to_int_sicuro(dati.get("calorie_huawei"), None)
     stress = to_int_sicuro(dati.get("stress_huawei"), None)
     vp = max(0, to_int_sicuro(dati.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(dati.get("vino_cena"), 0))
-    ora_cena_norm, ora_cena_ins = normalizza_input_ora_cena(dati.get("ora_cena"))
+    ha_cenato = bool(dati.get("cena_effettuata", False))
+    ora_cena_norm = normalizza_orario_cena_registrata(dati.get("ora_cena")) if ha_cenato else None
+    if ha_cenato and not ora_cena_norm:
+        ha_cenato = False
     ts = str(dati.get("aggiornato_alle") or "").strip() or None
     return {
         "data": oggi_it,
@@ -904,8 +915,8 @@ def normalizza_dati_huawei(dati, oggi_it):
         "stress_huawei": stress,
         "vino_pranzo": vp,
         "vino_cena": vc,
-        "ora_cena": ora_cena_norm,
-        "ora_cena_inserita": ora_cena_ins,
+        "cena_effettuata": ha_cenato,
+        "ora_cena": ora_cena_norm if ha_cenato else None,
         "aggiornato_alle": ts
     }
 
@@ -926,31 +937,71 @@ def carica_dati_huawei():
     return normalizza_dati_huawei({}, oggi_it)
 
 
-def salva_dati_huawei(calorie, stress, vino_pranzo=0, vino_cena=0, ora_cena="--:--"):
-    now_it = get_now_italia()
-    oggi_it = now_it.date().isoformat()
-    ts_str = format_timestamp_italia(now_it)
-    stress_int = int(stress) if stress is not None else None
-    ora_cena_norm, ora_cena_ins = normalizza_input_ora_cena(ora_cena)
-    dati = {
-        "data": oggi_it,
-        "calorie_huawei": int(calorie) if calorie is not None else None,
-        "stress_huawei": stress_int,
-        "vino_pranzo": max(0, to_int_sicuro(vino_pranzo, 0)),
-        "vino_cena": max(0, to_int_sicuro(vino_cena, 0)),
-        "ora_cena": ora_cena_norm,
-        "ora_cena_inserita": ora_cena_ins,
-        "aggiornato_alle": ts_str
-    }
+def _scrivi_dati_huawei(dati):
     st.session_state["huawei_dati_mem"] = dati
-    if stress_int is not None and stress_int > 0:
-        registra_rilevazione_stress_in_log("Huawei", stress_int, minuti=0, timestamp_str=ts_str)
     try:
         with open(HUAWEI_FILE, "w", encoding="utf-8") as f:
             json.dump(dati, f, indent=2, ensure_ascii=False)
     except Exception:
         pass
     return dati
+
+
+def salva_dati_huawei(calorie, stress, vino_pranzo=0, vino_cena=0):
+    now_it = get_now_italia()
+    oggi_it = now_it.date().isoformat()
+    ts_str = format_timestamp_italia(now_it)
+    stress_int = int(stress) if stress is not None else None
+    corr = carica_dati_huawei()
+    dati = {
+        "data": oggi_it,
+        "calorie_huawei": int(calorie) if calorie is not None else None,
+        "stress_huawei": stress_int,
+        "vino_pranzo": max(0, to_int_sicuro(vino_pranzo, 0)),
+        "vino_cena": max(0, to_int_sicuro(vino_cena, 0)),
+        "cena_effettuata": bool(corr.get("cena_effettuata", False)),
+        "ora_cena": corr.get("ora_cena") if corr.get("cena_effettuata") else None,
+        "aggiornato_alle": ts_str
+    }
+    _scrivi_dati_huawei(dati)
+    if stress_int is not None and stress_int > 0:
+        registra_rilevazione_stress_in_log("Huawei", stress_int, minuti=0, timestamp_str=ts_str)
+    return dati
+
+
+def registra_cena_adesso():
+    now_it = get_now_italia()
+    oggi_it = now_it.date().isoformat()
+    ora_str = now_it.strftime("%H:%M")
+    corr = carica_dati_huawei()
+    dati = {
+        "data": oggi_it,
+        "calorie_huawei": corr.get("calorie_huawei"),
+        "stress_huawei": corr.get("stress_huawei"),
+        "vino_pranzo": max(0, to_int_sicuro(corr.get("vino_pranzo"), 0)),
+        "vino_cena": max(0, to_int_sicuro(corr.get("vino_cena"), 0)),
+        "cena_effettuata": True,
+        "ora_cena": ora_str,
+        "aggiornato_alle": format_timestamp_italia(now_it)
+    }
+    return _scrivi_dati_huawei(dati)
+
+
+def annulla_cena_registrata():
+    now_it = get_now_italia()
+    oggi_it = now_it.date().isoformat()
+    corr = carica_dati_huawei()
+    dati = {
+        "data": oggi_it,
+        "calorie_huawei": corr.get("calorie_huawei"),
+        "stress_huawei": corr.get("stress_huawei"),
+        "vino_pranzo": max(0, to_int_sicuro(corr.get("vino_pranzo"), 0)),
+        "vino_cena": max(0, to_int_sicuro(corr.get("vino_cena"), 0)),
+        "cena_effettuata": False,
+        "ora_cena": None,
+        "aggiornato_alle": format_timestamp_italia(now_it)
+    }
+    return _scrivi_dati_huawei(dati)
 
 
 def get_calorie_garmin_attuali(salute_dict=None):
@@ -967,7 +1018,8 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     stress_hw = huawei_dati.get("stress_huawei")
     vp = max(0, to_int_sicuro(huawei_dati.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(huawei_dati.get("vino_cena"), 0))
-    ora_cena = huawei_dati.get("ora_cena", "--:--")
+    cena_eff = bool(huawei_dati.get("cena_effettuata", False))
+    ora_cena = huawei_dati.get("ora_cena") if cena_eff else None
 
     salute = dati_dict.get("dati_giornata_analizzata")
     if not isinstance(salute, dict):
@@ -981,7 +1033,7 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
         salute["stress_huawei_aggiornato_alle"] = huawei_dati.get("aggiornato_alle")
     dati_dict["dati_giornata_analizzata"] = salute
 
-    impatto_serale = valuta_impatto_vino_e_orari(vp, vc, ora_cena)
+    impatto_serale = valuta_impatto_vino_e_orari(vp, vc, cena_eff, ora_cena)
     dati_dict["vino_e_orari_serali"] = impatto_serale
 
     quadro = calcola_quadro_stress_cronologico(salute, huawei_dati)
@@ -1488,7 +1540,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
     deficit_curr = carica_deficit()
     hw_curr = carica_dati_huawei() if is_oggi else {
         "calorie_huawei": 0, "stress_huawei": None, "vino_pranzo": 0, "vino_cena": 0,
-        "ora_cena": "--:--", "ora_cena_inserita": False, "aggiornato_alle": None
+        "cena_effettuata": False, "ora_cena": None, "aggiornato_alle": None
     }
     cal_garmin = get_calorie_garmin_attuali(dati_giornata) if is_oggi else 0
     vp = max(0, to_int_sicuro(hw_curr.get("vino_pranzo"), 0))
@@ -1741,7 +1793,7 @@ def analyze_complete_day(dati_json):
         "Agisci esplicitamente come un esperto dietologo sportivo e coach di corsa.\n"
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti, niente giri di parole o pacche sulle spalle se i numeri non lo meritano.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
-        "REGOLA PANCIA, VINO E CHIUSURA A LETTO: Analizza 'vino_e_orari_serali' ('vino_pranzo_bicchieri', 'vino_cena_bicchieri', 'ora_cena_inserita', 'ora_cena', 'ora_letto_da_chiusura', 'ore_tra_cena_e_letto', 'fattore_pancia_ritenzione_vino'). Spiega concretamente l'effetto del vino su pancia/girovita (blocco temporaneo dell'uso dei grassi, ritenzione addominale e impatto serale su sonno e cortisolo). Se 'ora_cena_inserita' e False ('--:--'), indica che l'ora cena e su --:-- e non inventare alcun orario.\n"
+        "REGOLA PANCIA, VINO, CENA E CHIUSURA A LETTO: Analizza 'vino_e_orari_serali' ('vino_pranzo_bicchieri', 'vino_cena_bicchieri', 'cena_effettuata', 'ora_cena', 'ora_letto_da_chiusura', 'ore_tra_cena_e_letto', 'fattore_pancia_ritenzione_vino'). Spiega concretamente l'effetto del vino su pancia/girovita (blocco temporaneo dell'uso dei grassi, ritenzione addominale e impatto serale su sonno e cortisolo). Se 'cena_effettuata' e False, NON ha cenato: scrivi esplicitamente che non ha cenato e NON inventare mai un orario di cena.\n"
         "REGOLA STRESS: Usa 'stress_media_giornaliera' (media dei valori stress comunicati oggi), 'stress_effettivo_con_alcol_e_sonno' e 'stress_ultimo_aggiornato'.\n"
         "REGOLA CARICO E MOVIMENTO: Se l'atleta corre con intensita elevata troppo spesso e lo stress o la fatica restano alti, invitalo ad alternare corse piu tranquille e a curare il movimento leggero quotidiano (camminate) nei giorni senza corsa.\n"
         f"{regola_passi}\n"
@@ -1761,7 +1813,7 @@ def analyze_complete_day(dati_json):
             "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
             "1. **Resoconto Totale, Calorie Vino (Pranzo/Cena) e Obiettivo 1600 Kcal:**\n"
             "2. **Previsione Peso di Domattina (In Kg Esatti, considerando pancia, ritenzione e vino):**\n"
-            "3. **Recupero Notturno, Media Stress e Finestra Cena → Chiusura/Letto:**\n"
+            "3. **Recupero Notturno, Media Stress e Stato Cena / Chiusura a Letto:**\n"
             "4. **Piano per Domani (Corsa o Riposo e Movimento Leggero):**"
         )
         return call_gemini_with_fallback(prompt)
@@ -1774,7 +1826,7 @@ def analyze_complete_day(dati_json):
         "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
         "1. **Contatore Calorie (Huawei + Garmin), Vino Pranzo/Cena e Saldo 1600 Kcal:**\n"
         "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Scalando Vino e Taralli, Senza Carne Bianca):**\n"
-        "3. **Peso, Misure/Pancia, Effetto Vino su Grassi/Ritenzione, Media Stress e Ora Cena:**\n"
+        "3. **Peso, Misure/Pancia, Effetto Vino su Grassi/Ritenzione, Media Stress e Cena:**\n"
         "4. **Prossima Corsa (Quando, Ritmo e Movimento Leggero):**"
     )
     return call_gemini_with_fallback(prompt)
@@ -1783,7 +1835,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere (scalando i bicchieri di vino di pranzo e cena), considerando l'impatto del vino su pancia/ritenzione, l'ora cena (se su --:-- non inventare orari) e l'orario di chiusura giornata come momento in cui va a letto, la media dei valori di stress comunicati oggi, e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere (scalando i bicchieri di vino di pranzo e cena), considerando l'impatto del vino su pancia/ritenzione, lo stato della cena ('cena_effettuata': se False non ha cenato e non inventare orari) e l'orario di chiusura giornata come momento in cui va a letto, la media dei valori di stress comunicati oggi, e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -1904,7 +1956,8 @@ def avvia_app():
         stress_hw_default = to_int_sicuro(huawei_oggi.get("stress_huawei"), 30)
         vino_pranzo_default = max(0, to_int_sicuro(huawei_oggi.get("vino_pranzo"), 0))
         vino_cena_default = max(0, to_int_sicuro(huawei_oggi.get("vino_cena"), 0))
-        ora_cena_curr, ora_cena_inserita_curr = normalizza_input_ora_cena(huawei_oggi.get("ora_cena"))
+        cena_effettuata_curr = bool(huawei_oggi.get("cena_effettuata", False))
+        ora_cena_curr = huawei_oggi.get("ora_cena") if cena_effettuata_curr else None
 
         if not st.session_state.get('auto_caricato_oggi'):
             st.session_state['auto_caricato_oggi'] = True
@@ -1916,7 +1969,8 @@ def avvia_app():
                     stress_hw_default = to_int_sicuro(huawei_oggi.get("stress_huawei"), 30)
                     vino_pranzo_default = max(0, to_int_sicuro(huawei_oggi.get("vino_pranzo"), 0))
                     vino_cena_default = max(0, to_int_sicuro(huawei_oggi.get("vino_cena"), 0))
-                    ora_cena_curr, ora_cena_inserita_curr = normalizza_input_ora_cena(huawei_oggi.get("ora_cena"))
+                    cena_effettuata_curr = bool(huawei_oggi.get("cena_effettuata", False))
+                    ora_cena_curr = huawei_oggi.get("ora_cena") if cena_effettuata_curr else None
                 except Exception as e:
                     st.error(f"Errore nello scarico automatico iniziale: {e}")
 
@@ -2089,23 +2143,15 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
-        # 2. CALORIE, STRESS, VINO E CENA
+        # 2. CALORIE, STRESS, VINO E TASTO CENA
         stress_badge_txt = f"Media stress: {media_stress_val}" if media_stress_val is not None else "Stress: —"
         vino_badge_txt = f"Vino: {vino_pranzo_default}P+{vino_cena_default}C"
-        if st.session_state.get("giornata_conclusa") and st.session_state.get("ora_chiusura_giornata"):
-            ora_letto_badge = st.session_state["ora_chiusura_giornata"]
-            if ora_cena_inserita_curr:
-                ore_cl = calcola_ore_tra_cena_e_letto(ora_cena_curr, ora_letto_badge)
-                orario_badge_txt = f"Cena {ora_cena_curr} → Letto {ora_letto_badge} ({ore_cl:.1f}h)" if ore_cl is not None else f"Cena {ora_cena_curr} • Letto {ora_letto_badge}"
-            else:
-                orario_badge_txt = f"Letto {ora_letto_badge} • Cena --:--"
-        else:
-            orario_badge_txt = f"Cena {ora_cena_curr}" if ora_cena_inserita_curr else "Cena --:--"
+        cena_badge_txt = f"Cena: {ora_cena_curr}" if (cena_effettuata_curr and ora_cena_curr) else "Cena: No"
 
         st.markdown(
             f'<div class="sec-head">'
             f'<span class="sec-title">2. Calorie, Stress, Vino &amp; Cena</span>'
-            f'<span class="sec-meta">{calorie_hw_default} kcal HW • {stress_badge_txt} • {vino_badge_txt} • {orario_badge_txt}</span>'
+            f'<span class="sec-meta">{calorie_hw_default} kcal HW • {stress_badge_txt} • {vino_badge_txt} • {cena_badge_txt}</span>'
             f'</div>',
             unsafe_allow_html=True
         )
@@ -2130,7 +2176,7 @@ def avvia_app():
                     key="input_stress_unificato"
                 )
 
-            c_v1, c_v2, c_o1 = st.columns(3)
+            c_v1, c_v2 = st.columns(2)
             with c_v1:
                 in_vino_pranzo = st.number_input(
                     "Vino pranzo (bicch.)",
@@ -2149,32 +2195,36 @@ def avvia_app():
                     step=1,
                     key="input_vino_cena"
                 )
-            with c_o1:
-                in_ora_cena = st.text_input(
-                    "Ora cena (--:-- se non inserita)",
-                    value=ora_cena_curr if ora_cena_inserita_curr else "--:--",
-                    max_chars=5,
-                    placeholder="--:--",
-                    key="input_ora_cena"
-                )
 
             salva_cs = st.form_submit_button("Salva Dati Huawei e Vino", type="primary")
 
         if salva_cs:
-            ora_cena_norm, ora_cena_ins = normalizza_input_ora_cena(in_ora_cena)
             dati_salvati = salva_dati_huawei(
                 in_calorie_uni, in_stress_uni,
                 vino_pranzo=in_vino_pranzo,
-                vino_cena=in_vino_cena,
-                ora_cena=ora_cena_norm
+                vino_cena=in_vino_cena
             )
-            aggiorna_analisi_dopo_inserimento("Registro Huawei, vino e dati giornalieri e ricalcolo analisi...")
-            cena_msg = f" • Cena {ora_cena_norm}" if ora_cena_ins else " • Cena --:--"
+            aggiorna_analisi_dopo_inserimento("Registro Huawei e vino e ricalcolo analisi...")
             st.session_state["messaggio_aggiornamento"] = (
                 f"Salvato alle {dati_salvati['aggiornato_alle']}: {int(in_calorie_uni)} kcal HW • "
-                f"Stress {int(in_stress_uni)} • Vino {int(in_vino_pranzo)} pranzo + {int(in_vino_cena)} cena{cena_msg}."
+                f"Stress {int(in_stress_uni)} • Vino {int(in_vino_pranzo)} pranzo + {int(in_vino_cena)} cena."
             )
             st.rerun()
+
+        # TASTO A PARTE PER LA CENA
+        c_cena1, c_cena2 = st.columns(2)
+        with c_cena1:
+            if st.button("Ho Cenato", type="primary"):
+                dati_cena = registra_cena_adesso()
+                aggiorna_analisi_dopo_inserimento("Registro la cena e ricalcolo analisi...")
+                st.session_state["messaggio_aggiornamento"] = f"Cena registrata alle {dati_cena['ora_cena']}."
+                st.rerun()
+        with c_cena2:
+            if st.button("Annulla Cena", type="secondary"):
+                annulla_cena_registrata()
+                aggiorna_analisi_dopo_inserimento("Annullo la cena e ricalcolo analisi...")
+                st.session_state["messaggio_aggiornamento"] = "Cena annullata: nessuna cena registrata."
+                st.rerun()
 
         if quadro_stress_oggi.get("log_giornaliero"):
             st.caption(
@@ -2190,10 +2240,10 @@ def avvia_app():
 
         # 3. GARMIN CONNECT & CHIUSURA GIORNATA
         st.markdown(
-            '<div class="sec-head sec-head-dark">'
-            '<span class="sec-title">3. Garmin Connect &amp; Chiusura</span>'
-            '<span class="sec-meta">Sincronizzazione</span>'
-            '</div>',
+            f'<div class="sec-head sec-head-dark">'
+            f'<span class="sec-title">3. Garmin Connect &amp; Chiusura</span>'
+            f'<span class="sec-meta">{cena_badge_txt}</span>'
+            f'</div>',
             unsafe_allow_html=True
         )
         col_btn1, col_btn2, col_btn3 = st.columns(3)
