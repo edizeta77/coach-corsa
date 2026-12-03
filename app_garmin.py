@@ -19,7 +19,7 @@ st.markdown("""
 }
 .block-container {
     padding-top: 1.2rem !important;
-    padding-bottom: 2.2rem !important;
+    padding-bottom: 2.5rem !important;
     max-width: 780px !important;
 }
 [data-testid="stMarkdownContainer"],
@@ -53,40 +53,57 @@ st.markdown("""
     border-color: #64748b !important;
     opacity: 1 !important;
 }
+
+/* Card form e contenitori moderni */
+[data-testid="stForm"] {
+    background-color: #ffffff !important;
+    border: 1.5px solid #cbd5e1 !important;
+    border-radius: 14px !important;
+    padding: 14px 16px !important;
+    margin-bottom: 12px !important;
+    box-shadow: 0 3px 10px rgba(9, 13, 22, 0.05) !important;
+}
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background-color: #ffffff !important;
+    border: 1.5px solid #cbd5e1 !important;
+    border-radius: 14px !important;
+    box-shadow: 0 3px 10px rgba(9, 13, 22, 0.05) !important;
+}
+
 .hero-banner {
-    background: linear-gradient(120deg, #090d16 0%, #134e4a 100%);
+    background: linear-gradient(125deg, #090d16 0%, #065f46 58%, #0f766e 100%);
     color: #ffffff !important;
-    border-radius: 16px;
-    padding: 18px 22px;
-    margin-bottom: 14px;
+    border-radius: 18px;
+    padding: 20px 22px;
+    margin-bottom: 16px;
     border: 1.5px solid #090d16;
-    box-shadow: 0 6px 16px rgba(9, 13, 22, 0.12);
+    box-shadow: 0 8px 20px rgba(9, 13, 22, 0.14);
 }
 .hero-title {
-    font-size: 22px;
+    font-size: 23px;
     font-weight: 800;
     margin: 0;
-    letter-spacing: -0.2px;
+    letter-spacing: -0.3px;
     color: #ffffff !important;
 }
 .hero-sub {
     font-size: 13px;
     font-weight: 600;
     color: #ecfdf5 !important;
-    margin-top: 4px;
+    margin-top: 5px;
 }
 
 div.stButton > button,
 div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
-    border-radius: 10px;
+    border-radius: 11px;
     font-weight: 700;
     font-size: 13.5px;
-    padding: 0.58rem 1rem;
+    padding: 0.62rem 1rem;
     background-color: #065f46 !important;
     color: #ffffff !important;
     border: 1.5px solid #044e3a !important;
-    box-shadow: 0 2px 4px rgba(9, 13, 22, 0.12);
+    box-shadow: 0 2px 6px rgba(6, 95, 70, 0.18);
     transition: all 0.15s ease;
     opacity: 1 !important;
 }
@@ -94,6 +111,7 @@ div.stButton > button:hover,
 div[data-testid="stFormSubmitButton"] > button:hover {
     background-color: #044e3a !important;
     border-color: #022c22 !important;
+    transform: translateY(-1px);
 }
 div.stButton > button *,
 div[data-testid="stFormSubmitButton"] > button * {
@@ -106,15 +124,16 @@ div[data-testid="stFormSubmitButton"] > button * {
 
 div[data-testid="stButton"] button[kind="secondary"],
 div.stButton > button[kind="secondary"] {
-    background-color: #dbeafe !important;
+    background-color: #e0f2fe !important;
     color: #090d16 !important;
-    border: 1.5px solid #475569 !important;
+    border: 1.5px solid #0284c7 !important;
+    box-shadow: 0 2px 5px rgba(2, 132, 199, 0.1) !important;
 }
 div[data-testid="stButton"] button[kind="secondary"]:hover,
 div.stButton > button[kind="secondary"]:hover {
-    background-color: #bfdbfe !important;
+    background-color: #bae6fd !important;
     color: #090d16 !important;
-    border-color: #090d16 !important;
+    border-color: #0369a1 !important;
 }
 div[data-testid="stButton"] button[kind="secondary"] *,
 div.stButton > button[kind="secondary"] * {
@@ -129,20 +148,22 @@ div.stButton > button[kind="secondary"] * {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
     background-color: #ffffff !important;
-    border: 1.5px solid #94a3b8;
+    border: 1.5px solid #cbd5e1;
     border-left: 6px solid #065f46;
-    border-radius: 12px 12px 4px 4px;
-    padding: 10px 14px;
-    margin-top: 12px;
-    margin-bottom: 6px;
-    box-shadow: 0 1px 3px rgba(9, 13, 22, 0.05);
+    border-radius: 14px;
+    padding: 11px 15px;
+    margin-top: 14px;
+    margin-bottom: 8px;
+    box-shadow: 0 2px 6px rgba(9, 13, 22, 0.05);
 }
 .sec-head-dark {
     border-left-color: #0f172a;
 }
 .sec-title {
-    font-size: 14.5px;
+    font-size: 15px;
     font-weight: 800;
     color: #090d16 !important;
 }
@@ -152,42 +173,44 @@ div.stButton > button[kind="secondary"] * {
     color: #065f46 !important;
     background-color: #ecfdf5;
     border: 1px solid #059669;
-    padding: 2px 9px;
+    padding: 3px 10px;
     border-radius: 999px;
 }
 
 .badge-info {
-    background-color: #e2e8f0 !important;
+    background-color: #ffffff !important;
     color: #090d16 !important;
-    border: 1.5px solid #64748b;
-    border-left: 6px solid #065f46;
-    border-radius: 10px;
-    padding: 9px 13px;
+    border: 1.5px solid #cbd5e1;
+    border-left: 6px solid #0284c7;
+    border-radius: 12px;
+    padding: 10px 14px;
     font-weight: 600;
     font-size: 13px;
-    margin-top: 8px;
-    margin-bottom: 10px;
+    margin-top: 10px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 6px rgba(9, 13, 22, 0.04);
     opacity: 1 !important;
 }
 .box-post-corsa {
     background-color: #ecfdf5 !important;
     border: 1.5px solid #059669;
     border-left: 6px solid #065f46;
-    border-radius: 12px;
-    padding: 12px 14px;
+    border-radius: 14px;
+    padding: 12px 15px;
     margin-top: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
     color: #090d16 !important;
+    box-shadow: 0 2px 6px rgba(6, 95, 70, 0.08);
     opacity: 1 !important;
 }
 .counter-card {
     background: #ffffff !important;
-    border: 1.5px solid #64748b;
+    border: 1.5px solid #cbd5e1;
     border-radius: 16px;
-    padding: 15px 18px;
+    padding: 16px 18px;
     margin-top: 8px;
-    margin-bottom: 12px;
-    box-shadow: 0 4px 12px rgba(9, 13, 22, 0.07);
+    margin-bottom: 14px;
+    box-shadow: 0 4px 12px rgba(9, 13, 22, 0.06);
 }
 .counter-header {
     display: flex;
@@ -195,7 +218,7 @@ div.stButton > button[kind="secondary"] * {
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
 }
 .counter-title {
     font-size: 15px;
@@ -205,13 +228,13 @@ div.stButton > button[kind="secondary"] * {
 .counter-pill {
     font-size: 12px;
     font-weight: 700;
-    padding: 3px 10px;
+    padding: 3px 11px;
     border-radius: 999px;
 }
 .counter-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: 9px;
     margin-bottom: 10px;
 }
 @media (max-width: 640px) {
@@ -220,38 +243,38 @@ div.stButton > button[kind="secondary"] * {
     }
 }
 .counter-tile {
-    background-color: #f1f5f9 !important;
-    border: 1.5px solid #94a3b8;
-    border-radius: 10px;
-    padding: 9px 10px;
+    background-color: #f8fafc !important;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 12px;
+    padding: 10px 11px;
     text-align: center;
 }
 .counter-tile-label {
     font-size: 11px;
     font-weight: 700;
-    color: #1e293b !important;
-    margin-bottom: 2px;
+    color: #334155 !important;
+    margin-bottom: 3px;
 }
 .counter-tile-val {
-    font-size: 16.5px;
+    font-size: 17px;
     font-weight: 800;
     color: #090d16 !important;
 }
 .counter-tile-sub {
     font-size: 11px;
     font-weight: 600;
-    color: #1e293b !important;
+    color: #475569 !important;
     margin-top: 2px;
 }
 .counter-formula {
     font-size: 12px;
     font-weight: 600;
     color: #090d16 !important;
-    background-color: #e2e8f0 !important;
-    border: 1px solid #94a3b8;
-    border-radius: 9px;
-    padding: 7px 11px;
-    margin-top: 8px;
+    background-color: #f1f5f9 !important;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 8px 12px;
+    margin-top: 9px;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -444,11 +467,6 @@ def registra_rilevazione_stress_in_log(fonte, valore, minuti=0, timestamp_str=No
 
 
 def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
-    """
-    Calcola:
-    - ultimo valore di stress in base a data e ora (Huawei, Garmin o solo Garmin se Huawei assente)
-    - media/stima giornaliera considerando la sequenza (es. Huawei -> Garmin -> Huawei)
-    """
     oggi_it = get_now_italia().date().isoformat()
     s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
     hw = hw_dict if isinstance(hw_dict, dict) else carica_dati_huawei()
@@ -473,7 +491,6 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
             log_oggi.append({"data_ora": ts_gm, "fonte": "Garmin", "valore": stress_gm, "minuti": min_gm})
         log_oggi.sort(key=lambda x: x.get("data_ora", ""))
 
-    # Determina l'ultimo valore per data e ora
     if log_oggi:
         ultimo_ev = log_oggi[-1]
         ultimo_val = ultimo_ev["valore"]
@@ -501,10 +518,8 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
             "log_giornaliero": []
         }
 
-    # Sequenza della giornata
     sequenza_str = " → ".join([f"{ev['fonte']} {ev['valore']} ({ev['data_ora'][11:16]})" for ev in log_oggi]) if log_oggi else f"{ultimo_fonte} {ultimo_val}"
 
-    # Calcolo valore giornaliero coerente con la sequenza
     if log_oggi and len(log_oggi) >= 2:
         media_semplice = int(round(sum(x["valore"] for x in log_oggi) / len(log_oggi)))
         valore_giornaliero = int(round((media_semplice * 0.6) + (ultimo_val * 0.4)))
@@ -845,6 +860,7 @@ def sincronizza_json_locale_veloce():
         misure = carica_misure()
         dati_dict["ora_attuale_italia"] = ora_str
         dati_dict["fascia_pasto_attuale"] = fascia_str
+        dati_dict["giornata_conclusa_vado_a_letto"] = bool(st.session_state.get("giornata_conclusa", False))
         dati_dict["peso_comunicato_stamattina_kg"] = misure[0].get("peso_kg") if misure else "N/D"
         dati_dict["misure_corporee_attuali"] = misure[0] if misure else "Nessuna misura registrata"
         dati_dict["storico_peso_e_misure_corporee"] = misure[:15]
@@ -1368,8 +1384,9 @@ def render_led(titolo, colore, descrizione):
     }
     luce, bordo, sfondo = mappa.get(colore.upper(), ("#1e293b", "#64748b", "#ffffff"))
     box = (
-        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:12px;'
-        f'padding:12px 14px;display:flex;align-items:center;gap:12px;height:100%;opacity:1;">'
+        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:14px;'
+        f'padding:13px 15px;display:flex;align-items:center;gap:12px;height:100%;'
+        f'box-shadow:0 2px 6px rgba(9,13,22,0.05);opacity:1;">'
         f'<div style="width:16px;height:16px;min-width:16px;'
         f'border-radius:50%;background-color:{luce};">'
         f'</div><div><b style="color:#090d16;font-size:14px;">{titolo}</b><br>'
@@ -1386,14 +1403,14 @@ def render_batteria_stress(colore, livello_perc, descrizione):
     }
     luce, bordo, sfondo = mappa.get(colore.upper(), ("#1e293b", "#64748b", "#ffffff"))
     box = (
-        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:12px;'
-        f'padding:12px 14px;height:100%;opacity:1;">'
+        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:14px;'
+        f'padding:13px 15px;height:100%;box-shadow:0 2px 6px rgba(9,13,22,0.05);opacity:1;">'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
         f'<b style="color:#090d16;font-size:14px;">Energia &amp; Stress</b>'
         f'<span style="font-size:12px;font-weight:800;color:{luce};">{livello_perc}</span></div>'
         f'<div style="display:flex;align-items:center;margin-bottom:6px;">'
-        f'<div style="width:100%;height:16px;border:1.5px solid #090d16;border-radius:5px;padding:2px;background-color:#e2e8f0;">'
-        f'<div style="width:{livello_perc};height:100%;background-color:{luce};border-radius:2px;"></div></div>'
+        f'<div style="width:100%;height:16px;border:1.5px solid #090d16;border-radius:6px;padding:2px;background-color:#e2e8f0;">'
+        f'<div style="width:{livello_perc};height:100%;background-color:{luce};border-radius:3px;"></div></div>'
         f'<div style="width:4px;height:8px;background-color:#090d16;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
         f'<span style="font-size:12.5px;font-weight:500;color:#1e293b;">{descrizione}</span></div>'
     )
@@ -1544,6 +1561,17 @@ def esegui_scarico_e_analisi_oggi():
     st.session_state['ultima_analisi'] = analyze_complete_day(dati_oggi_json)
     st.session_state['risposta_domanda'] = None
     st.session_state['auto_caricato_oggi'] = True
+
+
+def annulla_fine_giornata():
+    """Ripristina la modalità diurna annullando la chiusura serale."""
+    st.session_state['giornata_conclusa'] = False
+    sincronizza_json_locale_veloce()
+    dati_json = st.session_state.get('dati_json_correnti') or costruisci_json_base_minimo()
+    with st.spinner("Annullo fine giornata e ripristino l'analisi diurna..."):
+        st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
+        st.session_state['risposta_domanda'] = None
+    st.session_state['messaggio_aggiornamento'] = "Fine giornata annullata: modalità giornaliera ripristinata."
 
 
 def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin):
@@ -1855,29 +1883,40 @@ def avvia_app():
                         st.error(f"Errore scarico corse: {e}")
 
         with col_btn3:
-            if st.button("Chiudi Giornata", type="secondary"):
-                with st.spinner("Chiudo la giornata e calcolo il peso previsto per domattina..."):
+            if st.session_state.get('giornata_conclusa'):
+                if st.button("Annulla Fine Giornata", type="secondary"):
                     try:
-                        garmin = get_garmin_client()
-                        s_oggi = st.session_state.get('salute_oggi')
-                        if not s_oggi:
-                            oggi_it = get_now_italia().date().isoformat()
-                            s_oggi = get_daily_wellness(garmin, oggi_it)
-                        passi_7gg = st.session_state.get('passi_7gg') or get_last_7_days_steps(garmin)
-                        ultime_corse = st.session_state.get('ultime_corse') or get_recent_runs(garmin, max_activities=150)
-
-                        dati_notte_json, corsa_oggi_trovata = build_today_smart_json(
-                            garmin, s_oggi, passi_7gg, ultime_corse,
-                            giornata_conclusa=True
-                        )
-                        st.session_state['giornata_conclusa'] = True
-                        st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
-                        st.session_state['dati_json_correnti'] = dati_notte_json
-                        st.session_state['ultima_analisi'] = analyze_complete_day(dati_notte_json)
-                        st.session_state['risposta_domanda'] = None
+                        annulla_fine_giornata()
                         st.rerun()
                     except Exception as e:
-                        st.error(f"Errore nella chiusura serale: {e}")
+                        st.error(f"Errore nell'annullamento fine giornata: {e}")
+            else:
+                if st.button("Chiudi Giornata", type="secondary"):
+                    with st.spinner("Chiudo la giornata e calcolo il peso previsto per domattina..."):
+                        try:
+                            garmin = get_garmin_client()
+                            s_oggi = st.session_state.get('salute_oggi')
+                            if not s_oggi:
+                                oggi_it = get_now_italia().date().isoformat()
+                                s_oggi = get_daily_wellness(garmin, oggi_it)
+                            passi_7gg = st.session_state.get('passi_7gg') or get_last_7_days_steps(garmin)
+                            ultime_corse = st.session_state.get('ultime_corse') or get_recent_runs(garmin, max_activities=150)
+
+                            dati_notte_json, corsa_oggi_trovata = build_today_smart_json(
+                                garmin, s_oggi, passi_7gg, ultime_corse,
+                                giornata_conclusa=True
+                            )
+                            st.session_state['giornata_conclusa'] = True
+                            st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
+                            st.session_state['dati_json_correnti'] = dati_notte_json
+                            st.session_state['ultima_analisi'] = analyze_complete_day(dati_notte_json)
+                            st.session_state['risposta_domanda'] = None
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Errore nella chiusura serale: {e}")
+
+        if st.session_state.get('giornata_conclusa'):
+            st.info("Giornata chiusa attiva: se hai schiacciato il tasto per errore, usa **Annulla Fine Giornata** qui sopra.")
 
         if st.session_state.get('salute_oggi'):
             s_oggi = st.session_state['salute_oggi']
