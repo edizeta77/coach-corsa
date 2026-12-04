@@ -7,7 +7,6 @@ import traceback
 from datetime import datetime, timedelta, time as dt_time
 from zoneinfo import ZoneInfo
 import urllib.request
-import urllib.error
 import streamlit as st
 from garminconnect import Garmin
 from google import genai
@@ -59,7 +58,6 @@ st.markdown("""
     opacity: 1 !important;
 }
 
-/* Card form e contenitori moderni */
 [data-testid="stForm"] {
     background-color: #ffffff !important;
     border: 1.5px solid #d1d9e4 !important;
@@ -75,7 +73,6 @@ st.markdown("""
     box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05) !important;
 }
 
-/* Maschera Garmin: sfondo verde salvia chiaro coerente con l'header */
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.garmin-panel-marker) {
     background-color: #ecfdf5 !important;
     border: 2px solid #059669 !important;
@@ -85,7 +82,6 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.garmin-panel-marker) [data-
     border: 1.5px solid #6ee7b7 !important;
 }
 
-/* Maschera Huawei: sfondo azzurro ardesia chiaro ad alto contrasto */
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) {
     background-color: #f0f9ff !important;
     border: 2px solid #0284c7 !important;
@@ -134,7 +130,6 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     border-radius: 999px;
 }
 
-/* Box avviso recupero critico Garmin */
 .alert-recupero-rosso {
     background-color: #fef2f2 !important;
     border: 2px solid #dc2626 !important;
@@ -438,7 +433,6 @@ ALTEZZA_CM = 166.0
 ETA_ATLETA = 49
 IS_UOMO = True
 
-# Soglie critiche di recupero Garmin
 SOGLIA_BB_CRITICA = 30
 SOGLIA_BB_ATTENZIONE = 45
 SOGLIA_STRESS_GM_CRITICA = 45
@@ -450,7 +444,7 @@ PROFILO_UTENTE = """
 - Obiettivo primario: Dimagrimento con attenzione particolare alla riduzione del girovita/pancia, controllo del cortisolo, riduzione della ritenzione idrica e recupero.
 - Obiettivo secondario: Miglioramento graduale del passo senza accumulare fatica eccessiva.
 - Frequenza corsa: Alternare uscite intense e uscite piu tranquille/recupero; curare il movimento leggero quotidiano (camminate) nei giorni in cui non si corre.
-- Fonte dati attivita e salute: Garmin Connect (scarico completo dati dimagrimento, BMR, calorie attive/totali, passi, minuti intensita, sonno, HRV, stress, Body Battery) e inserimenti separati Huawei (solo quando usa l'orologio Huawei) + registro separato vino e cena.
+- Fonte dati attivita e salute: Garmin Connect (scarico dati dimagrimento, BMR, calorie attive/totali, passi, minuti intensita, sonno, HRV, stress, Body Battery) + inserimenti manuali Huawei SOLO quando inseriti oggi (se ci sono entrambi, si usa la media tra i due valori) + registro separato vino e cena.
 - Regola allerta recupero Garmin ('allerta_recupero_garmin'):
   - Se 'attiva' e True, tieni conto che la Body Battery Garmin e bassa o lo stress Garmin ha superato la soglia di recupero: segnala chiaramente il rischio di cortisolo alto e ritenzione idrica sulla pancia e invita ad alleggerire l'intensita.
 - Regola cena e chiusura giornata = orario in cui va a letto:
@@ -460,9 +454,13 @@ PROFILO_UTENTE = """
 - Regola vino, orario del giorno, pancia e ritenzione:
   - PRIMA DELLE 12:00 ('prima_delle_12' = True): NON menzionare mai che non ha bevuto vino! E' ovvio che al mattino non si beve vino; non fare osservazioni ovvie o banali sul vino prima di mezzogiorno.
   - DOPO LE 12:00 o se ha dichiarato bicchieri di vino ('vino_totale_bicchieri' > 0): valuta l'effetto del vino (~100 kcal a bicchiere) su blocco temporaneo dell'uso dei grassi, ritenzione addominale e sonno.
-- Regola calcolo stress (Garmin vs Huawei):
-  - Se 'usa_huawei_oggi' e False (usa solo Garmin oggi), usa SOLO lo stress Garmin ('stress_garmin_valore') e NON parlare di stress Huawei.
-  - Se 'usa_huawei_oggi' e True, usa l'ultimo valore Huawei registrato ('stress_huawei_ultimo') e, se presente anche Garmin, mostra entrambi distintamente.
+- Regola calcolo stress (Garmin e Huawei):
+  - Considera Huawei solo se 'huawei_inserito_oggi' e True.
+  - Se ci sono sia stress Garmin che stress Huawei, usa la media tra i due valori ('stress_media_combinata'), citando entrambi chiaramente.
+  - Se c'e solo Garmin, usa solo Garmin. Se c'e solo Huawei, usa solo Huawei.
+- Regola calorie (Garmin e Huawei):
+  - Considera le calorie Huawei solo se 'huawei_inserito_oggi' e True.
+  - Se ci sono sia calorie Garmin che calorie Huawei, usa la media tra i due valori.
 - Regola Huawei sui passi/calorie: Quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai rimproverargli che non ha fatto passi.
 - Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
 - Regola confronto peso con ieri e previsione: Confronta sempre il peso reale di oggi con il peso di ieri e con l'eventuale previsione fatta ieri sera ('confronto_peso_ieri_e_previsione'), indicando con chiarezza se la previsione era stata indovinata o qual e stato lo scarto esatto.
@@ -486,6 +484,18 @@ def to_int_sicuro(valore, default=0):
     if val is None:
         return default
     return int(round(val))
+
+
+def calcola_media_o_singolo(val_a, val_b):
+    ha_a = val_a is not None and to_float_sicuro(val_a, 0) > 0
+    ha_b = val_b is not None and to_float_sicuro(val_b, 0) > 0
+    if ha_a and ha_b:
+        return int(round((to_float_sicuro(val_a, 0.0) + to_float_sicuro(val_b, 0.0)) / 2.0)), "media"
+    if ha_a:
+        return int(round(to_float_sicuro(val_a, 0.0))), "singolo_a"
+    if ha_b:
+        return int(round(to_float_sicuro(val_b, 0.0))), "singolo_b"
+    return 0, "nessuno"
 
 
 def get_now_italia():
@@ -513,7 +523,6 @@ def parse_timestamp_sicuro(ts_str):
     return None
 
 
-# --- PERSISTENZA REMOTA SU GITHUB GIST ---
 def gist_abilitato():
     return bool(GIST_ID and GITHUB_TOKEN)
 
@@ -845,10 +854,6 @@ def registra_rilevazione_stress_in_log(fonte, valore, minuti=0, timestamp_str=No
 
 
 def valuta_allerta_recupero_garmin(salute_dict=None):
-    """
-    Controlla automaticamente se la Body Battery o lo stress Garmin hanno superato
-    le soglie critiche di recupero, restituendo un dizionario strutturato per UI e AI.
-    """
     s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
     if not isinstance(s, dict):
         return {"attiva": False, "livello": "OK", "motivi": [], "consiglio": ""}
@@ -939,14 +944,22 @@ def render_banner_allerta_recupero_garmin(salute_dict=None):
     )
 
 
+def huawei_ha_dati_attivi(hw_dict):
+    if not isinstance(hw_dict, dict):
+        return False
+    cal = to_int_sicuro(hw_dict.get("calorie_huawei"), None)
+    stress = to_int_sicuro(hw_dict.get("stress_huawei"), None)
+    return (cal is not None and cal > 0) or (stress is not None and stress > 0)
+
+
 def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
     oggi_it = get_now_italia().date().isoformat()
     s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
     hw = hw_dict if isinstance(hw_dict, dict) else carica_dati_huawei()
-    usa_huawei_oggi = bool((hw or {}).get("usa_huawei_oggi", False))
+    hw_attivo = huawei_ha_dati_attivi(hw)
 
     log_oggi = normalizza_log_stress_giorno(st.session_state.get("log_stress_giorno"), oggi_it)
-    if not usa_huawei_oggi:
+    if not hw_attivo:
         log_oggi = [x for x in log_oggi if x.get("fonte") == "Garmin"]
 
     impatto_serale = valuta_impatto_vino_e_orari(
@@ -963,11 +976,11 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
     min_gm = max(0, to_int_sicuro((s or {}).get("stress_garmin_minuti"), 0))
     ts_gm = str((s or {}).get("stress_garmin_aggiornato_alle") or "").strip()
 
-    stress_hw = to_int_sicuro((hw or {}).get("stress_huawei"), None) if usa_huawei_oggi else None
-    ts_hw = str((hw or {}).get("aggiornato_alle_huawei") or (hw or {}).get("aggiornato_alle") or "").strip() if usa_huawei_oggi else ""
+    stress_hw = to_int_sicuro((hw or {}).get("stress_huawei"), None) if hw_attivo else None
+    ts_hw = str((hw or {}).get("aggiornato_alle_huawei") or (hw or {}).get("aggiornato_alle") or "").strip() if hw_attivo else ""
 
     ha_gm = stress_gm is not None and stress_gm > 0
-    ha_hw = usa_huawei_oggi and (stress_hw is not None and stress_hw > 0)
+    ha_hw = hw_attivo and (stress_hw is not None and stress_hw > 0)
 
     if not log_oggi:
         if ha_hw and ts_hw:
@@ -976,7 +989,7 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
             log_oggi.append({"data_ora": ts_gm, "fonte": "Garmin", "valore": stress_gm, "minuti": min_gm})
         log_oggi.sort(key=lambda x: x.get("data_ora", ""))
 
-    eventi_hw = [x for x in log_oggi if x.get("fonte") == "Huawei"] if usa_huawei_oggi else []
+    eventi_hw = [x for x in log_oggi if x.get("fonte") == "Huawei"] if hw_attivo else []
     eventi_gm = [x for x in log_oggi if x.get("fonte") == "Garmin"]
 
     ultimo_hw_val = eventi_hw[-1]["valore"] if eventi_hw else (stress_hw if ha_hw else None)
@@ -984,12 +997,6 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
 
     ultimo_gm_val = eventi_gm[-1]["valore"] if eventi_gm else (stress_gm if ha_gm else None)
     ultimo_gm_ts = eventi_gm[-1]["data_ora"] if eventi_gm else (ts_gm if ha_gm else None)
-
-    valori_attivi = []
-    if ultimo_hw_val is not None and ultimo_hw_val > 0:
-        valori_attivi.append(ultimo_hw_val)
-    if ultimo_gm_val is not None and ultimo_gm_val > 0:
-        valori_attivi.append(ultimo_gm_val)
 
     if impatto_serale["giornata_chiusa_a_letto"] and impatto_serale["ore_tra_cena_e_letto"] is not None:
         info_chiusura_txt = f"Letto {impatto_serale['ora_letto_da_chiusura']} ({impatto_serale['ore_tra_cena_e_letto']:.1f}h da cena {impatto_serale['ora_cena']})"
@@ -1000,14 +1007,18 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
     else:
         info_chiusura_txt = "Nessuna cena"
 
-    if not valori_attivi:
+    valore_base, modalita_calcolo = calcola_media_o_singolo(ultimo_gm_val, ultimo_hw_val)
+
+    if modalita_calcolo == "nessuno":
         return {
-            "usa_huawei_oggi": usa_huawei_oggi,
+            "huawei_inserito_oggi": hw_attivo,
+            "modalita_stress": "nessuno",
             "ultimo_valore": None,
             "ultimo_fonte": None,
             "ultimo_data_ora": None,
             "stress_garmin_valore": None,
             "stress_huawei_ultimo": None,
+            "stress_media_combinata": None,
             "valore_giornaliero": None,
             "valore_effettivo_con_carico": min(100, 25 + penalita_extra) if penalita_extra > 0 else None,
             "penalita_extra": penalita_extra,
@@ -1018,7 +1029,6 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
             "impatto_vino_orari": impatto_serale
         }
 
-    valore_base = int(round(sum(valori_attivi) / len(valori_attivi)))
     valore_effettivo = min(100, valore_base + penalita_extra)
 
     if ultimo_hw_val is not None and ultimo_gm_val is not None:
@@ -1039,23 +1049,25 @@ def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
     )
 
     extra_txt = f" (+{penalita_extra} carico vino/cena)" if penalita_extra > 0 else ""
-    if ultimo_gm_val is not None and ultimo_hw_val is None:
-        stress_desc = f"Stress Garmin: {ultimo_gm_val}{extra_txt}"
-    elif ultimo_hw_val is not None and ultimo_gm_val is None:
+    if modalita_calcolo == "media":
+        stress_desc = f"Stress Media: {valore_base}{extra_txt} (GM {ultimo_gm_val} + HW {ultimo_hw_val})"
+    elif modalita_calcolo == "singolo_b":
         ora_hw_txt = ultimo_hw_ts[11:16] if (ultimo_hw_ts and len(str(ultimo_hw_ts)) >= 16) else ""
-        stress_desc = f"Stress Huawei ({ora_hw_txt}): {ultimo_hw_val}{extra_txt}"
+        stress_desc = f"Stress Huawei{' (' + ora_hw_txt + ')' if ora_hw_txt else ''}: {ultimo_hw_val}{extra_txt}"
     else:
-        stress_desc = f"Stress: {valore_base}{extra_txt} (GM: {ultimo_gm_val} • HW: {ultimo_hw_val})"
+        stress_desc = f"Stress Garmin: {ultimo_gm_val}{extra_txt}"
 
     dettaglio_breve = f"{stress_desc} • {info_chiusura_txt}"
 
     return {
-        "usa_huawei_oggi": usa_huawei_oggi,
+        "huawei_inserito_oggi": hw_attivo,
+        "modalita_stress": modalita_calcolo,
         "ultimo_valore": ultimo_val,
         "ultimo_fonte": ultimo_fonte,
         "ultimo_data_ora": ultimo_ts,
         "stress_garmin_valore": ultimo_gm_val,
-        "stress_huawei_ultimo": ultimo_hw_val,
+        "stress_huawei_ultimo": ultimo_hw_val if hw_attivo else None,
+        "stress_media_combinata": valore_base if modalita_calcolo == "media" else None,
         "valore_giornaliero": valore_base,
         "valore_effettivo_con_carico": valore_effettivo,
         "penalita_extra": penalita_extra,
@@ -1086,7 +1098,7 @@ def calcola_stato_stress_energia_reale(quadro_stress, bb_val):
     penalita_extra = to_int_sicuro(q.get("penalita_extra"), 0)
 
     ha_stress = isinstance(stress_eff, int) and stress_eff > 0
-    ha_bb = isinstance(bb_val, int) and bb >= 0
+    ha_bb = isinstance(bb_val, int) and bb_val >= 0
 
     if not ha_stress and not ha_bb:
         return "GIALLO", "50%", "Dato non ancora rilevato"
@@ -1113,14 +1125,23 @@ def calcola_stato_stress_energia_reale(quadro_stress, bb_val):
     return colore, f"{perc_num}%", desc_numeri
 
 
+def calcola_calorie_effettive_giorno(cal_garmin, cal_hw, hw_attivo=False):
+    gm = max(0, to_int_sicuro(cal_garmin, 0))
+    hw = max(0, to_int_sicuro(cal_hw, 0)) if hw_attivo else 0
+    val, mod = calcola_media_o_singolo(gm if gm > 0 else None, hw if hw > 0 else None)
+    return val, mod, gm, hw
+
+
 def calcola_led_dimagrimento_coerente(deficit_kcal, cal_hw, cal_garmin, quadro_stress, hw_dict=None):
     hw = hw_dict if isinstance(hw_dict, dict) else carica_dati_huawei()
+    hw_attivo = huawei_ha_dati_attivi(hw)
     vp = max(0, to_int_sicuro(hw.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(hw.get("vino_cena"), 0))
     tot_vino = vp + vc
     kcal_vino = tot_vino * KCAL_PER_BICCHIERE_VINO
 
-    cnt = calcola_contatore_calorie_e_deficit(deficit_kcal, cal_hw, cal_garmin, kcal_vino)
+    cal_eff, _, _, _ = calcola_calorie_effettive_giorno(cal_garmin, cal_hw, hw_attivo)
+    cnt = calcola_contatore_calorie_e_deficit(deficit_kcal, cal_eff, kcal_vino)
     saldo_1600 = cnt["saldo_rispetto_1600_kcal"]
     diff_def = cnt["differenza_caricate_meno_deficit_kcal"]
 
@@ -1147,12 +1168,10 @@ def calcola_led_dimagrimento_coerente(deficit_kcal, cal_hw, cal_garmin, quadro_s
     return "GIALLO"
 
 
-def calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_huawei=0, calorie_garmin=0, kcal_vino=0):
+def calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_caricate_effettive=0, kcal_vino=0):
     deficit_val = max(0, to_int_sicuro(deficit_kcal, DEFICIT_DEFAULT_KCAL))
-    hw_val = max(0, to_int_sicuro(calorie_huawei, 0))
-    garmin_val = max(0, to_int_sicuro(calorie_garmin, 0))
+    tot_caricate = max(0, to_int_sicuro(calorie_caricate_effettive, 0))
     vino_val = max(0, to_int_sicuro(kcal_vino, 0))
-    tot_caricate = hw_val + garmin_val
 
     differenza_vs_deficit = tot_caricate - deficit_val
     saldo_vs_1600 = differenza_vs_deficit + (TETTO_MASSIMO_KCAL - vino_val)
@@ -1163,8 +1182,6 @@ def calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_huawei=0, calorie_
         "kcal_vino_scalate": vino_val,
         "margine_cibo_netto_da_vino_kcal": max(0, TETTO_MASSIMO_KCAL - vino_val),
         "deficit_impostato_kcal": deficit_val,
-        "calorie_huawei_kcal": hw_val,
-        "calorie_garmin_kcal": garmin_val,
         "calorie_caricate_totali_kcal": tot_caricate,
         "differenza_caricate_meno_deficit_kcal": differenza_vs_deficit,
         "saldo_rispetto_1600_kcal": saldo_vs_1600,
@@ -1172,14 +1189,14 @@ def calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_huawei=0, calorie_
     }
 
 
-def calcola_budget_pasti_giornaliero(deficit_kcal, calorie_aggiunte_kcal=0, calorie_garmin_kcal=0, vino_pranzo=0, vino_cena=0):
+def calcola_budget_pasti_giornaliero(deficit_kcal, calorie_caricate_effettive=0, vino_pranzo=0, vino_cena=0):
     vp = max(0, to_int_sicuro(vino_pranzo, 0))
     vc = max(0, to_int_sicuro(vino_cena, 0))
     kcal_vp = vp * KCAL_PER_BICCHIERE_VINO
     kcal_vc = vc * KCAL_PER_BICCHIERE_VINO
     kcal_vino_tot = kcal_vp + kcal_vc
 
-    contatore = calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_aggiunte_kcal, calorie_garmin_kcal, kcal_vino_tot)
+    contatore = calcola_contatore_calorie_e_deficit(deficit_kcal, calorie_caricate_effettive, kcal_vino_tot)
     tetto_netto_cibo = max(0, TETTO_MASSIMO_KCAL - kcal_vino_tot)
 
     if contatore["deficit_impostato_kcal"] >= TETTO_MASSIMO_KCAL:
@@ -1335,7 +1352,6 @@ def normalizza_dati_huawei(dati, oggi_it):
     if not isinstance(dati, dict) or dati.get("data") != oggi_it:
         return {
             "data": oggi_it,
-            "usa_huawei_oggi": False,
             "calorie_huawei": None,
             "stress_huawei": None,
             "aggiornato_alle_huawei": None,
@@ -1345,12 +1361,10 @@ def normalizza_dati_huawei(dati, oggi_it):
             "ora_cena": None,
             "aggiornato_alle": None
         }
-    cal = to_int_sicuro(dati.get("calorie_huawei"), None)
-    stress = to_int_sicuro(dati.get("stress_huawei"), None)
-    usa_hw = bool(dati.get("usa_huawei_oggi", False))
-    if not usa_hw:
-        cal = None
-        stress = None
+    cal_raw = to_int_sicuro(dati.get("calorie_huawei"), None)
+    stress_raw = to_int_sicuro(dati.get("stress_huawei"), None)
+    cal = cal_raw if (cal_raw is not None and cal_raw > 0) else None
+    stress = stress_raw if (stress_raw is not None and stress_raw > 0) else None
     vp = max(0, to_int_sicuro(dati.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(dati.get("vino_cena"), 0))
     ha_cenato = bool(dati.get("cena_effettuata", False))
@@ -1358,10 +1372,9 @@ def normalizza_dati_huawei(dati, oggi_it):
     if ha_cenato and not ora_cena_norm:
         ha_cenato = False
     ts = str(dati.get("aggiornato_alle") or "").strip() or None
-    ts_hw = str(dati.get("aggiornato_alle_huawei") or (ts if usa_hw else "") or "").strip() or None
+    ts_hw = str(dati.get("aggiornato_alle_huawei") or (ts if (cal or stress) else "") or "").strip() or None
     return {
         "data": oggi_it,
-        "usa_huawei_oggi": usa_hw,
         "calorie_huawei": cal,
         "stress_huawei": stress,
         "aggiornato_alle_huawei": ts_hw,
@@ -1400,22 +1413,25 @@ def _scrivi_dati_huawei(dati):
     return dati
 
 
-def salva_solo_dati_huawei(calorie, stress=None):
+def salva_solo_dati_huawei(calorie=None, stress=None):
     now_it = get_now_italia()
     oggi_it = now_it.date().isoformat()
     ts_str = format_timestamp_italia(now_it)
     corr = carica_dati_huawei()
-    cal_int = max(0, to_int_sicuro(calorie, 0))
-    stress_int = to_int_sicuro(stress, None) if stress is not None else None
+
+    cal_int = to_int_sicuro(calorie, None) if calorie is not None else corr.get("calorie_huawei")
+    if cal_int is not None and cal_int <= 0:
+        cal_int = None
+
+    stress_int = to_int_sicuro(stress, None) if stress is not None else corr.get("stress_huawei")
     if stress_int is not None and stress_int <= 0:
         stress_int = None
 
     dati = {
         "data": oggi_it,
-        "usa_huawei_oggi": True,
         "calorie_huawei": cal_int,
         "stress_huawei": stress_int,
-        "aggiornato_alle_huawei": ts_str,
+        "aggiornato_alle_huawei": ts_str if (cal_int is not None or stress_int is not None) else corr.get("aggiornato_alle_huawei"),
         "vino_pranzo": max(0, to_int_sicuro(corr.get("vino_pranzo"), 0)),
         "vino_cena": max(0, to_int_sicuro(corr.get("vino_cena"), 0)),
         "cena_effettuata": bool(corr.get("cena_effettuata", False)),
@@ -1428,29 +1444,6 @@ def salva_solo_dati_huawei(calorie, stress=None):
     return dati
 
 
-def azzera_dati_huawei_oggi():
-    now_it = get_now_italia()
-    oggi_it = now_it.date().isoformat()
-    ts_str = format_timestamp_italia(now_it)
-    corr = carica_dati_huawei()
-    dati = {
-        "data": oggi_it,
-        "usa_huawei_oggi": False,
-        "calorie_huawei": None,
-        "stress_huawei": None,
-        "aggiornato_alle_huawei": None,
-        "vino_pranzo": max(0, to_int_sicuro(corr.get("vino_pranzo"), 0)),
-        "vino_cena": max(0, to_int_sicuro(corr.get("vino_cena"), 0)),
-        "cena_effettuata": bool(corr.get("cena_effettuata", False)),
-        "ora_cena": corr.get("ora_cena") if corr.get("cena_effettuata") else None,
-        "aggiornato_alle": ts_str
-    }
-    log_att = [x for x in normalizza_log_stress_giorno(st.session_state.get("log_stress_giorno"), oggi_it) if x.get("fonte") == "Garmin"]
-    st.session_state["log_stress_giorno"] = log_att
-    salva_stato_remoto_gist({"log_stress_giorno": log_att})
-    return _scrivi_dati_huawei(dati)
-
-
 def salva_solo_vino(vino_pranzo=0, vino_cena=0):
     now_it = get_now_italia()
     oggi_it = now_it.date().isoformat()
@@ -1458,10 +1451,9 @@ def salva_solo_vino(vino_pranzo=0, vino_cena=0):
     corr = carica_dati_huawei()
     dati = {
         "data": oggi_it,
-        "usa_huawei_oggi": bool(corr.get("usa_huawei_oggi", False)),
-        "calorie_huawei": corr.get("calorie_huawei") if corr.get("usa_huawei_oggi") else None,
-        "stress_huawei": corr.get("stress_huawei") if corr.get("usa_huawei_oggi") else None,
-        "aggiornato_alle_huawei": corr.get("aggiornato_alle_huawei") if corr.get("usa_huawei_oggi") else None,
+        "calorie_huawei": corr.get("calorie_huawei"),
+        "stress_huawei": corr.get("stress_huawei"),
+        "aggiornato_alle_huawei": corr.get("aggiornato_alle_huawei"),
         "vino_pranzo": max(0, to_int_sicuro(vino_pranzo, 0)),
         "vino_cena": max(0, to_int_sicuro(vino_cena, 0)),
         "cena_effettuata": bool(corr.get("cena_effettuata", False)),
@@ -1478,10 +1470,9 @@ def registra_cena_adesso():
     corr = carica_dati_huawei()
     dati = {
         "data": oggi_it,
-        "usa_huawei_oggi": bool(corr.get("usa_huawei_oggi", False)),
-        "calorie_huawei": corr.get("calorie_huawei") if corr.get("usa_huawei_oggi") else None,
-        "stress_huawei": corr.get("stress_huawei") if corr.get("usa_huawei_oggi") else None,
-        "aggiornato_alle_huawei": corr.get("aggiornato_alle_huawei") if corr.get("usa_huawei_oggi") else None,
+        "calorie_huawei": corr.get("calorie_huawei"),
+        "stress_huawei": corr.get("stress_huawei"),
+        "aggiornato_alle_huawei": corr.get("aggiornato_alle_huawei"),
         "vino_pranzo": max(0, to_int_sicuro(corr.get("vino_pranzo"), 0)),
         "vino_cena": max(0, to_int_sicuro(corr.get("vino_cena"), 0)),
         "cena_effettuata": True,
@@ -1497,10 +1488,9 @@ def annulla_cena_registrata():
     corr = carica_dati_huawei()
     dati = {
         "data": oggi_it,
-        "usa_huawei_oggi": bool(corr.get("usa_huawei_oggi", False)),
-        "calorie_huawei": corr.get("calorie_huawei") if corr.get("usa_huawei_oggi") else None,
-        "stress_huawei": corr.get("stress_huawei") if corr.get("usa_huawei_oggi") else None,
-        "aggiornato_alle_huawei": corr.get("aggiornato_alle_huawei") if corr.get("usa_huawei_oggi") else None,
+        "calorie_huawei": corr.get("calorie_huawei"),
+        "stress_huawei": corr.get("stress_huawei"),
+        "aggiornato_alle_huawei": corr.get("aggiornato_alle_huawei"),
         "vino_pranzo": max(0, to_int_sicuro(corr.get("vino_pranzo"), 0)),
         "vino_cena": max(0, to_int_sicuro(corr.get("vino_cena"), 0)),
         "cena_effettuata": False,
@@ -1520,9 +1510,9 @@ def get_calorie_garmin_attuali(salute_dict=None):
 def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     if not isinstance(huawei_dati, dict):
         return dati_dict
-    usa_hw = bool(huawei_dati.get("usa_huawei_oggi", False))
-    calorie_hw = huawei_dati.get("calorie_huawei") if usa_hw else 0
-    stress_hw = huawei_dati.get("stress_huawei") if usa_hw else None
+    hw_attivo = huawei_ha_dati_attivi(huawei_dati)
+    calorie_hw = to_int_sicuro(huawei_dati.get("calorie_huawei"), 0) if hw_attivo else 0
+    stress_hw = to_int_sicuro(huawei_dati.get("stress_huawei"), None) if hw_attivo else None
     vp = max(0, to_int_sicuro(huawei_dati.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(huawei_dati.get("vino_cena"), 0))
     cena_eff = bool(huawei_dati.get("cena_effettuata", False))
@@ -1532,16 +1522,22 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     if not isinstance(salute, dict):
         salute = {}
 
-    dati_dict["usa_huawei_oggi"] = usa_hw
-    dati_dict["dati_huawei_manuali"] = huawei_dati
+    cal_garmin = get_calorie_garmin_attuali(salute)
+    cal_eff, mod_cal, _, _ = calcola_calorie_effettive_giorno(cal_garmin, calorie_hw, hw_attivo)
+
+    dati_dict["huawei_inserito_oggi"] = hw_attivo
+    dati_dict["fonte_salute_attiva"] = "Media Garmin + Huawei" if (hw_attivo and cal_garmin > 0) else ("Huawei" if hw_attivo else "Garmin Connect")
+    dati_dict["dati_huawei_manuali"] = huawei_dati if hw_attivo else {"data": huawei_dati.get("data"), "vino_pranzo": vp, "vino_cena": vc, "cena_effettuata": cena_eff, "ora_cena": ora_cena}
     dati_dict["allerta_recupero_garmin"] = valuta_allerta_recupero_garmin(salute)
 
-    if usa_hw and calorie_hw is not None:
+    if hw_attivo and calorie_hw and int(calorie_hw) > 0:
         salute["calorie_huawei_manuali_kcal"] = int(calorie_hw)
     else:
         salute.pop("calorie_huawei_manuali_kcal", None)
+    salute["calorie_caricate_effettive_kcal"] = cal_eff
+    salute["modalita_calorie_caricate"] = mod_cal
 
-    if usa_hw and stress_hw is not None:
+    if hw_attivo and stress_hw is not None and stress_hw > 0:
         salute["stress_huawei_ultimo"] = int(stress_hw)
         salute["stress_huawei_aggiornato_alle"] = huawei_dati.get("aggiornato_alle_huawei")
     else:
@@ -1564,10 +1560,13 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     if quadro.get("stress_garmin_valore") is not None:
         dati_dict["stress_garmin_valore"] = quadro["stress_garmin_valore"]
 
-    if usa_hw and quadro.get("stress_huawei_ultimo") is not None:
+    if hw_attivo and quadro.get("stress_huawei_ultimo") is not None:
         dati_dict["stress_huawei_ultimo"] = quadro["stress_huawei_ultimo"]
     else:
         dati_dict.pop("stress_huawei_ultimo", None)
+
+    if quadro.get("stress_media_combinata") is not None:
+        dati_dict["stress_media_combinata"] = quadro["stress_media_combinata"]
 
     if quadro.get("valore_giornaliero") is not None:
         dati_dict["stress_valore_giornaliero"] = quadro["valore_giornaliero"]
@@ -1579,15 +1578,14 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     bb_attuale = get_body_battery_attiva(salute)
     if bb_attuale is not None:
         dati_dict["body_battery_attuale"] = bb_attuale
-    cal_garmin = get_calorie_garmin_attuali(salute)
-    if (usa_hw and calorie_hw and int(calorie_hw) > 0) or cal_garmin > 0:
+    if cal_eff > 0:
         dati_dict["modalita_movimento_huawei"] = "calorie_inserite_niente_rimprovero_passi"
     deficit_val = to_int_sicuro(dati_dict.get("deficit_calorico_target_kcal"), carica_deficit())
     dati_dict["piano_calorie_1600"] = calcola_budget_pasti_giornaliero(
-        deficit_val, calorie_hw or 0, cal_garmin, vp, vc
+        deficit_val, cal_eff, vp, vc
     )
     dati_dict["contatore_calorie"] = calcola_contatore_calorie_e_deficit(
-        deficit_val, calorie_hw or 0, cal_garmin, impatto_serale["kcal_vino_totali"]
+        deficit_val, cal_eff, impatto_serale["kcal_vino_totali"]
     )
     return dati_dict
 
@@ -1599,17 +1597,19 @@ def applica_deficit_a_pacchetto(dati_dict, deficit_kcal):
         bilancio["deficit_calorico_target_kcal"] = int(deficit_kcal)
         dati_dict["bilancio_garmin"] = bilancio
     hw = carica_dati_huawei()
-    cal_hw_eff = (hw.get("calorie_huawei") or 0) if hw.get("usa_huawei_oggi") else 0
+    hw_attivo = huawei_ha_dati_attivi(hw)
+    cal_hw_eff = to_int_sicuro(hw.get("calorie_huawei"), 0) if hw_attivo else 0
     vp = max(0, to_int_sicuro(hw.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(hw.get("vino_cena"), 0))
     kcal_vino = (vp + vc) * KCAL_PER_BICCHIERE_VINO
     salute = dati_dict.get("dati_giornata_analizzata")
     cal_garmin = get_calorie_garmin_attuali(salute)
+    cal_eff, _, _, _ = calcola_calorie_effettive_giorno(cal_garmin, cal_hw_eff, hw_attivo)
     dati_dict["piano_calorie_1600"] = calcola_budget_pasti_giornaliero(
-        deficit_kcal, cal_hw_eff, cal_garmin, vp, vc
+        deficit_kcal, cal_eff, vp, vc
     )
     dati_dict["contatore_calorie"] = calcola_contatore_calorie_e_deficit(
-        deficit_kcal, cal_hw_eff, cal_garmin, kcal_vino
+        deficit_kcal, cal_eff, kcal_vino
     )
     return dati_dict
 
@@ -1622,23 +1622,25 @@ def costruisci_json_base_minimo():
     peso_mattina = misure[0].get("peso_kg") if misure else "N/D"
     deficit_curr = carica_deficit()
     hw_curr = carica_dati_huawei()
-    cal_hw_eff = (hw_curr.get("calorie_huawei") or 0) if hw_curr.get("usa_huawei_oggi") else 0
+    hw_attivo = huawei_ha_dati_attivi(hw_curr)
+    cal_hw_eff = to_int_sicuro(hw_curr.get("calorie_huawei"), 0) if hw_attivo else 0
     salute_sessione = st.session_state.get("salute_oggi")
     salute_base = salute_sessione if isinstance(salute_sessione, dict) else {"data": oggi_str, "fonte_dati": "Garmin Connect"}
     cal_garmin = get_calorie_garmin_attuali(salute_base)
+    cal_eff, _, _, _ = calcola_calorie_effettive_giorno(cal_garmin, cal_hw_eff, hw_attivo)
     vp = max(0, to_int_sicuro(hw_curr.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(hw_curr.get("vino_cena"), 0))
 
     pacchetto = {
-        "fonte_salute_attiva": "Garmin Connect + Huawei" if hw_curr.get("usa_huawei_oggi") else "Garmin Connect",
+        "fonte_salute_attiva": "Garmin Connect",
         "allerta_recupero_garmin": valuta_allerta_recupero_garmin(salute_base),
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
-            deficit_curr, cal_hw_eff, cal_garmin, (vp + vc) * KCAL_PER_BICCHIERE_VINO
+            deficit_curr, cal_eff, (vp + vc) * KCAL_PER_BICCHIERE_VINO
         ),
         "piano_calorie_1600": calcola_budget_pasti_giornaliero(
-            deficit_curr, cal_hw_eff, cal_garmin, vp, vc
+            deficit_curr, cal_eff, vp, vc
         ),
         "giornata_conclusa_vado_a_letto": bool(st.session_state.get("giornata_conclusa", False)),
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata"),
@@ -2172,24 +2174,26 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
     passi_7 = st.session_state.get('passi_7gg') if is_oggi else []
     deficit_curr = carica_deficit()
     hw_curr = carica_dati_huawei() if is_oggi else {
-        "usa_huawei_oggi": False, "calorie_huawei": None, "stress_huawei": None,
+        "calorie_huawei": None, "stress_huawei": None,
         "vino_pranzo": 0, "vino_cena": 0, "cena_effettuata": False, "ora_cena": None, "aggiornato_alle": None
     }
-    cal_hw_eff = (hw_curr.get("calorie_huawei") or 0) if hw_curr.get("usa_huawei_oggi") else 0
+    hw_attivo = huawei_ha_dati_attivi(hw_curr) if is_oggi else False
+    cal_hw_eff = to_int_sicuro(hw_curr.get("calorie_huawei"), 0) if hw_attivo else 0
     cal_garmin = get_calorie_garmin_attuali(dati_giornata) if is_oggi else 0
+    cal_eff, _, _, _ = calcola_calorie_effettive_giorno(cal_garmin, cal_hw_eff, hw_attivo)
     vp = max(0, to_int_sicuro(hw_curr.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(hw_curr.get("vino_cena"), 0))
 
     pacchetto = {
-        "fonte_salute_attiva": "Garmin Connect + Huawei" if hw_curr.get("usa_huawei_oggi") else "Garmin Connect",
+        "fonte_salute_attiva": "Garmin Connect",
         "allerta_recupero_garmin": valuta_allerta_recupero_garmin(dati_giornata),
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
-            deficit_curr, cal_hw_eff, cal_garmin, (vp + vc) * KCAL_PER_BICCHIERE_VINO
+            deficit_curr, cal_eff, (vp + vc) * KCAL_PER_BICCHIERE_VINO
         ),
         "piano_calorie_1600": calcola_budget_pasti_giornaliero(
-            deficit_curr, cal_hw_eff, cal_garmin, vp, vc
+            deficit_curr, cal_eff, vp, vc
         ),
         "giornata_conclusa_vado_a_letto": giornata_conclusa if is_oggi else False,
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata") if (is_oggi and giornata_conclusa) else None,
@@ -2240,21 +2244,23 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
     peso_mattina = misure[0].get("peso_kg") if misure else "N/D"
     deficit_curr = carica_deficit()
     hw_curr = carica_dati_huawei()
-    cal_hw_eff = (hw_curr.get("calorie_huawei") or 0) if hw_curr.get("usa_huawei_oggi") else 0
+    hw_attivo = huawei_ha_dati_attivi(hw_curr)
+    cal_hw_eff = to_int_sicuro(hw_curr.get("calorie_huawei"), 0) if hw_attivo else 0
     cal_garmin = get_calorie_garmin_attuali(salute_oggi)
+    cal_eff, _, _, _ = calcola_calorie_effettive_giorno(cal_garmin, cal_hw_eff, hw_attivo)
     vp = max(0, to_int_sicuro(hw_curr.get("vino_pranzo"), 0))
     vc = max(0, to_int_sicuro(hw_curr.get("vino_cena"), 0))
 
     pacchetto = {
-        "fonte_salute_attiva": "Garmin Connect + Huawei" if hw_curr.get("usa_huawei_oggi") else "Garmin Connect",
+        "fonte_salute_attiva": "Garmin Connect",
         "allerta_recupero_garmin": valuta_allerta_recupero_garmin(salute_oggi),
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
-            deficit_curr, cal_hw_eff, cal_garmin, (vp + vc) * KCAL_PER_BICCHIERE_VINO
+            deficit_curr, cal_eff, (vp + vc) * KCAL_PER_BICCHIERE_VINO
         ),
         "piano_calorie_1600": calcola_budget_pasti_giornaliero(
-            deficit_curr, cal_hw_eff, cal_garmin, vp, vc
+            deficit_curr, cal_eff, vp, vc
         ),
         "giornata_conclusa_vado_a_letto": giornata_conclusa,
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata") if giornata_conclusa else None,
@@ -2416,16 +2422,14 @@ def analyze_complete_day(dati_json):
         dati_dict = json.loads(dati_json)
         is_notte = bool(dati_dict.get("giornata_conclusa_vado_a_letto", False))
         prima_12 = bool(dati_dict.get("prima_delle_12", False))
-        usa_hw = bool(dati_dict.get("usa_huawei_oggi", False))
-        hw_info = dati_dict.get("dati_huawei_manuali") or {}
-        cal_hw = to_int_sicuro(hw_info.get("calorie_huawei"), 0) if usa_hw else 0
-        cal_garmin = to_int_sicuro((dati_dict.get("bilancio_garmin") or {}).get("calorie_attive_garmin_kcal"), 0)
-        ha_calorie_consumate = (cal_hw > 0) or (cal_garmin > 0)
+        hw_attivo = bool(dati_dict.get("huawei_inserito_oggi", False))
+        cal_eff = to_int_sicuro((dati_dict.get("contatore_calorie") or {}).get("calorie_caricate_totali_kcal"), 0)
+        ha_calorie_consumate = cal_eff > 0
         vino_tot = to_int_sicuro((dati_dict.get("vino_e_orari_serali") or {}).get("vino_totale_bicchieri"), 0)
     except Exception:
         is_notte = False
         prima_12 = False
-        usa_hw = False
+        hw_attivo = False
         ha_calorie_consumate = False
         vino_tot = 0
 
@@ -2448,13 +2452,15 @@ def analyze_complete_day(dati_json):
             "Se 'cena_effettuata' e False, NON ha cenato: non inventare orari di cena."
         )
 
-    if usa_hw:
-        regola_stress_fonte = (
-            "REGOLA STRESS: L'atleta ha registrato dati Huawei oggi ('usa_huawei_oggi' = True): usa 'stress_huawei_ultimo' (l'ultimo valore Huawei inviato) insieme agli eventuali dati Garmin."
+    if hw_attivo:
+        regola_fonti = (
+            "REGOLA FONTI GARMIN E HUAWEI: Huawei e stato inserito oggi ('huawei_inserito_oggi' = True). "
+            "Quando ci sono sia dati Garmin che dati Huawei (calorie o stress), usa la MEDIA calcolata nell'app ('calorie_caricate_totali_kcal' e 'stress_valore_giornaliero' / 'stress_media_combinata'), esplicitando i due valori e la media."
         )
     else:
-        regola_stress_fonte = (
-            "REGOLA STRESS: Oggi l'atleta sta usando SOLO Garmin ('usa_huawei_oggi' = False): usa esclusivamente 'stress_garmin_valore' e NON citare lo stress Huawei."
+        regola_fonti = (
+            "REGOLA FONTI GARMIN E HUAWEI: Oggi NON sono stati inseriti dati Huawei ('huawei_inserito_oggi' = False). "
+            "Usa SOLO i dati Garmin e NON menzionare Huawei."
         )
 
     regole_comportamento = (
@@ -2462,7 +2468,7 @@ def analyze_complete_day(dati_json):
         "REGOLA ASSOLUTA DI CARATTERE: NON ASSECONDARE MAI L'ATLETA. Sii schietto, diretto, onesto e oggettivo: niente complimenti gratuiti o giri di parole.\n"
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
         f"{regola_vino_orario}\n"
-        f"{regola_stress_fonte}\n"
+        f"{regola_fonti}\n"
         "REGOLA CARICO E MOVIMENTO: Controlla 'allerta_recupero_garmin'. Se 'attiva' e True o se la Body Battery Garmin e bassa / lo stress Garmin alto, invitalo subito a ridurre l'intensita di corsa e favorire il recupero.\n"
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal', 'differenza_caricate_meno_deficit_kcal' e 'saldo_rispetto_1600_kcal'.\n"
@@ -2516,7 +2522,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere. Se 'prima_delle_12' e True e non c'e vino registrato, non fare osservazioni ovvie sull'assenza di vino al mattino. Se 'usa_huawei_oggi' e False, usa solo lo stress Garmin.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere. Se 'prima_delle_12' e True e non c'e vino registrato, non fare osservazioni ovvie sull'assenza di vino al mattino. Se 'huawei_inserito_oggi' e True e ci sono sia Garmin che Huawei, usa la media tra i due valori.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -2562,11 +2568,12 @@ def annulla_fine_giornata():
     st.session_state['messaggio_aggiornamento'] = "Fine giornata annullata: modalità giornaliera ripristinata."
 
 
-def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin, vino_pranzo=0, vino_cena=0):
+def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin, hw_attivo=False, vino_pranzo=0, vino_cena=0):
     vp = max(0, to_int_sicuro(vino_pranzo, 0))
     vc = max(0, to_int_sicuro(vino_cena, 0))
     kcal_vino = (vp + vc) * KCAL_PER_BICCHIERE_VINO
-    cnt = calcola_contatore_calorie_e_deficit(deficit_attuale, cal_hw, cal_garmin, kcal_vino)
+    cal_eff, mod_cal, gm_v, hw_v = calcola_calorie_effettive_giorno(cal_garmin, cal_hw, hw_attivo)
+    cnt = calcola_contatore_calorie_e_deficit(deficit_attuale, cal_eff, kcal_vino)
     diff_def = cnt["differenza_caricate_meno_deficit_kcal"]
     saldo_1600 = cnt["saldo_rispetto_1600_kcal"]
     tetto_netto = cnt["margine_cibo_netto_da_vino_kcal"]
@@ -2593,6 +2600,13 @@ def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin, vino_pranzo=0
         pill_border = "#d97706"
         perc_barra = max(0.0, min(100.0, ((TETTO_MASSIMO_KCAL + saldo_1600) / TETTO_MASSIMO_KCAL) * 100.0))
 
+    if mod_cal == "media":
+        sub_caricate = f"Media ({gm_v} GM + {hw_v} HW)"
+    elif mod_cal == "singolo_b":
+        sub_caricate = f"Solo HW ({hw_v} kcal)"
+    else:
+        sub_caricate = f"Solo GM ({gm_v} kcal)"
+
     vino_sub = f"1600 − {kcal_vino} vino ({vp}P+{vc}C) • occhio pancia" if kcal_vino > 0 else "Nessun bicchiere vino"
 
     st.markdown(
@@ -2605,7 +2619,7 @@ def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin, vino_pranzo=0
         f'<div class="counter-tile">'
         f'<div class="counter-tile-label">Calorie Caricate</div>'
         f'<div class="counter-tile-val">{cnt["calorie_caricate_totali_kcal"]} kcal</div>'
-        f'<div class="counter-tile-sub">GM {cnt["calorie_garmin_kcal"]} + HW {cnt["calorie_huawei_kcal"]}</div>'
+        f'<div class="counter-tile-sub">{sub_caricate}</div>'
         f'</div>'
         f'<div class="counter-tile">'
         f'<div class="counter-tile-label">Caricate − Deficit ({cnt["deficit_impostato_kcal"]})</div>'
@@ -2633,8 +2647,8 @@ def avvia_app():
     try:
         deficit_attuale = carica_deficit()
         huawei_oggi = carica_dati_huawei()
-        usa_huawei_oggi = bool(huawei_oggi.get("usa_huawei_oggi", False))
-        calorie_hw_eff = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0) if usa_huawei_oggi else 0
+        hw_attivo = huawei_ha_dati_attivi(huawei_oggi)
+        calorie_hw_eff = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0) if hw_attivo else 0
         stress_hw_input_default = to_int_sicuro(huawei_oggi.get("stress_huawei"), 30) or 30
         vino_pranzo_default = max(0, to_int_sicuro(huawei_oggi.get("vino_pranzo"), 0))
         vino_cena_default = max(0, to_int_sicuro(huawei_oggi.get("vino_cena"), 0))
@@ -2647,8 +2661,8 @@ def avvia_app():
                 try:
                     esegui_scarico_e_analisi_oggi()
                     huawei_oggi = carica_dati_huawei()
-                    usa_huawei_oggi = bool(huawei_oggi.get("usa_huawei_oggi", False))
-                    calorie_hw_eff = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0) if usa_huawei_oggi else 0
+                    hw_attivo = huawei_ha_dati_attivi(huawei_oggi)
+                    calorie_hw_eff = to_int_sicuro(huawei_oggi.get("calorie_huawei"), 0) if hw_attivo else 0
                     stress_hw_input_default = to_int_sicuro(huawei_oggi.get("stress_huawei"), 30) or 30
                     vino_pranzo_default = max(0, to_int_sicuro(huawei_oggi.get("vino_pranzo"), 0))
                     vino_cena_default = max(0, to_int_sicuro(huawei_oggi.get("vino_cena"), 0))
@@ -2657,15 +2671,13 @@ def avvia_app():
                 except Exception as e:
                     st.error(f"Errore nello scarico automatico iniziale: {e}")
 
-        # AVVISO AUTOMATICO RECUPERO GARMIN IN TESTA ALL'APP
         render_banner_allerta_recupero_garmin(st.session_state.get("salute_oggi"))
 
         calorie_garmin_oggi = get_calorie_garmin_attuali()
         quadro_stress_oggi = calcola_quadro_stress_cronologico(st.session_state.get("salute_oggi"), huawei_oggi)
         stress_gm_val = quadro_stress_oggi.get("stress_garmin_valore")
-        stress_hw_ultimo_val = quadro_stress_oggi.get("stress_huawei_ultimo") if usa_huawei_oggi else None
+        stress_hw_ultimo_val = quadro_stress_oggi.get("stress_huawei_ultimo") if hw_attivo else None
 
-        # DEFICIT GIORNALIERO
         st.markdown(
             f'<div class="sec-head">'
             f'<span class="sec-title">Deficit Giornaliero</span>'
@@ -2710,7 +2722,6 @@ def avvia_app():
         bf_stima_att = calcola_massa_grassa(peso_default, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
         confronto_peso = costruisci_confronto_peso_ieri_e_previsione(storico_misure, get_now_italia().date().isoformat())
 
-        # 1. PESO E MISURE
         addome_txt = f"{addome_reale:.2f} cm" if addome_reale is not None else "—"
         bf_txt = f"{bf_stima_att}%" if bf_stima_att is not None else "—"
         st.markdown(
@@ -2841,12 +2852,11 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
-        # 2A. MASCHERA GARMIN CONNECT (SFONDO VERDE SALVIA TENUE)
         with st.container(border=True):
             st.markdown(
                 f'<div class="garmin-panel-marker"></div>'
                 f'<div class="panel-header-row">'
-                f'<span class="panel-title-garmin">2A. Garmin Connect (Orologio Principale)</span>'
+                f'<span class="panel-title-garmin">2A. Garmin Connect</span>'
                 f'<span class="panel-pill-garmin">Attive: {calorie_garmin_oggi} kcal • Stress GM: {stress_gm_val if stress_gm_val is not None else "—"}</span>'
                 f'</div>',
                 unsafe_allow_html=True
@@ -2921,13 +2931,12 @@ def avvia_app():
                                 st.session_state['ora_chiusura_giornata'] = None
                                 st.error(f"Errore nella chiusura serale: {e}")
 
-        # 2B. MASCHERA HUAWEI (SFONDO AZZURRO ARDESIA CHIARO - SOLO SE USI HUAWEI)
         with st.container(border=True):
             st.markdown(
                 f'<div class="huawei-panel-marker"></div>'
                 f'<div class="panel-header-row">'
-                f'<span class="panel-title-huawei">2B. Orologio Huawei (Solo se usato oggi)</span>'
-                f'<span class="panel-pill-huawei">{"Attivo oggi: " + str(calorie_hw_eff) + " kcal • Stress HW: " + (str(stress_hw_ultimo_val) if stress_hw_ultimo_val is not None else "—") if usa_huawei_oggi else "Non usato oggi (solo Garmin attivo)"}</span>'
+                f'<span class="panel-title-huawei">2B. Inserimento Manuale Huawei (Opzionale)</span>'
+                f'<span class="panel-pill-huawei">{"HW: " + str(calorie_hw_eff) + " kcal • Stress HW: " + (str(stress_hw_ultimo_val) if stress_hw_ultimo_val is not None else "—") if hw_attivo else "Nessun dato Huawei inserito oggi"}</span>'
                 f'</div>',
                 unsafe_allow_html=True
             )
@@ -2952,33 +2961,23 @@ def avvia_app():
                         key="input_stress_solo_huawei"
                     )
                 includi_stress_hw = st.checkbox(
-                    "Registra anche lo stress Huawei (spunta solo se hai rilevato lo stress con Huawei)",
-                    value=bool(usa_huawei_oggi and stress_hw_ultimo_val is not None)
+                    "Registra stress Huawei",
+                    value=bool(hw_attivo and stress_hw_ultimo_val is not None)
                 )
-                c_hw_btn1, c_hw_btn2 = st.columns(2)
-                with c_hw_btn1:
-                    salva_hw = st.form_submit_button("Salva Dati Huawei", type="primary")
-                with c_hw_btn2:
-                    azzera_hw = st.form_submit_button("Azzera Huawei (Usa Solo Garmin)")
+                salva_hw = st.form_submit_button("Salva Dati Huawei", type="primary")
 
             if salva_hw:
-                stress_da_salvare = in_stress_hw if includi_stress_hw else None
-                dati_salvati = salva_solo_dati_huawei(in_calorie_hw, stress=stress_da_salvare)
+                cal_da_salvare = int(in_calorie_hw) if int(in_calorie_hw) > 0 else None
+                stress_da_salvare = int(in_stress_hw) if includi_stress_hw else None
+                dati_salvati = salva_solo_dati_huawei(calorie=cal_da_salvare, stress=stress_da_salvare)
                 aggiorna_analisi_dopo_inserimento("Registro dati Huawei e ricalcolo analisi...")
                 st.session_state["messaggio_aggiornamento"] = (
                     f"Dati Huawei salvati alle {dati_salvati['aggiornato_alle_huawei']}: "
-                    f"{int(in_calorie_hw)} kcal"
-                    f"{' • Stress HW ' + str(int(in_stress_hw)) if stress_da_salvare is not None else ' (senza stress HW)'}."
+                    f"{str(cal_da_salvare) + ' kcal' if cal_da_salvare else 'senza calorie HW'}"
+                    f"{' • Stress HW ' + str(stress_da_salvare) if stress_da_salvare is not None else ''}."
                 )
                 st.rerun()
 
-            if azzera_hw:
-                azzera_dati_huawei_oggi()
-                aggiorna_analisi_dopo_inserimento("Azzero dati Huawei e ripristino solo Garmin...")
-                st.session_state["messaggio_aggiornamento"] = "Dati Huawei di oggi azzerati: attivo solo Garmin."
-                st.rerun()
-
-        # 3. VINO & CENA (INDIPENDENTE DA GARMIN E HUAWEI)
         vino_badge_txt = f"Vino: {vino_pranzo_default}P+{vino_cena_default}C"
         cena_badge_txt = f"Cena: {ora_cena_curr}" if (cena_effettuata_curr and ora_cena_curr) else "Cena: No"
         st.markdown(
@@ -3041,7 +3040,8 @@ def avvia_app():
 
         render_contatore_dinamico(
             deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
-            vino_pranzo_default, vino_cena_default
+            hw_attivo=hw_attivo,
+            vino_pranzo=vino_pranzo_default, vino_cena=vino_cena_default
         )
 
         if st.session_state.get('giornata_conclusa'):
@@ -3059,10 +3059,12 @@ def avvia_app():
             ha_corso = st.session_state.get('corsa_oggi_trovata', False)
             cal_att = to_int_sicuro(s_oggi.get("calorie_attive"), 0)
             hw_curr = carica_dati_huawei()
-            cal_hw_curr = (hw_curr.get("calorie_huawei") or 0) if hw_curr.get("usa_huawei_oggi") else 0
+            hw_att_curr = huawei_ha_dati_attivi(hw_curr)
+            cal_hw_curr = to_int_sicuro(hw_curr.get("calorie_huawei"), 0) if hw_att_curr else 0
             q_oggi = calcola_quadro_stress_cronologico(s_oggi, hw_curr)
             kcal_v = (to_int_sicuro(hw_curr.get("vino_pranzo"), 0) + to_int_sicuro(hw_curr.get("vino_cena"), 0)) * KCAL_PER_BICCHIERE_VINO
-            cnt_oggi = calcola_contatore_calorie_e_deficit(deficit_attuale, cal_hw_curr, cal_att, kcal_v)
+            cal_eff_curr, _, _, _ = calcola_calorie_effettive_giorno(cal_att, cal_hw_curr, hw_att_curr)
+            cnt_oggi = calcola_contatore_calorie_e_deficit(deficit_attuale, cal_eff_curr, kcal_v)
             riepilogo_txt = (
                 f"{oggi_str_display} ({ora_attuale_str}) • "
                 f"Caricate: {cnt_oggi['calorie_caricate_totali_kcal']} kcal • "
@@ -3108,7 +3110,6 @@ def avvia_app():
                     st.session_state['risposta_domanda'] = None
                     st.rerun()
 
-        # 4. INDICATORI E ANALISI
         if st.session_state.get('ultima_analisi'):
             is_notte_curr = st.session_state.get('giornata_conclusa', False)
 
