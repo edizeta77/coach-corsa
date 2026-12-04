@@ -370,6 +370,33 @@ div.stButton > button[kind="secondary"] * {
     padding: 9px 13px;
     margin-top: 10px;
 }
+div[data-testid="stHorizontalBlock"]:has(.kpi-equal-row) {
+    display: flex;
+    align-items: stretch;
+}
+div[data-testid="stHorizontalBlock"]:has(.kpi-equal-row) > [data-testid="column"] {
+    display: flex;
+    flex-direction: column;
+}
+div[data-testid="stHorizontalBlock"]:has(.kpi-equal-row) > [data-testid="column"] > div,
+div[data-testid="stHorizontalBlock"]:has(.kpi-equal-row) > [data-testid="column"] > div > [data-testid="stMarkdownContainer"] {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+}
+.kpi-card-equal {
+    background-color: #ffffff;
+    border-radius: 16px;
+    padding: 14px 16px;
+    flex: 1 1 auto;
+    height: 100%;
+    min-height: 118px;
+    box-sizing: border-box;
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -468,7 +495,7 @@ PROFILO_UTENTE = """
   - Considera le calorie Huawei solo se 'huawei_inserito_oggi' e True.
   - Se ci sono sia calorie Garmin che calorie Huawei, usa la media tra i due valori.
 - Regola Huawei sui passi/calorie: Quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai rimproverargli che non ha fatto passi.
-- Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
+- Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero. Non scrivere mai che non mangia carne bianca o di evitarla perche non gli piace.
 - Regola confronto peso con ieri, bersaglio 75 kg, cm girovita e previsione: Confronta sempre il peso reale di oggi con il peso di ieri, con la distanza dall'obiettivo di 75,00 kg ('distanza_da_obiettivo_75_kg'), con l'andamento dei centimetri del girovita ('variazione_addome_cm', 'variazione_vita_cm') e con l'eventuale previsione fatta ieri sera ('confronto_peso_ieri_e_previsione'), indicando con chiarezza se la previsione era stata indovinata o qual e stato lo scarto esatto.
 """
 
@@ -2366,41 +2393,43 @@ def call_gemini_with_fallback(prompt):
 
 def render_led(titolo, colore, descrizione):
     mappa = {
-        "VERDE": ("#065f46", "#059669", "#ffffff"),
-        "GIALLO": ("#92400e", "#d97706", "#ffffff"),
-        "ROSSO": ("#991b1b", "#dc2626", "#ffffff")
+        "VERDE": ("#065f46", "#059669"),
+        "GIALLO": ("#92400e", "#d97706"),
+        "ROSSO": ("#991b1b", "#dc2626")
     }
-    luce, bordo, sfondo = mappa.get(colore.upper(), ("#1e293b", "#64748b", "#ffffff"))
+    luce, bordo = mappa.get(colore.upper(), ("#1e293b", "#64748b"))
     box = (
-        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:16px;'
-        f'padding:14px 16px;display:flex;align-items:center;gap:12px;height:100%;'
-        f'box-shadow:0 3px 10px rgba(15,23,42,0.05);opacity:1;">'
-        f'<div style="width:16px;height:16px;min-width:16px;'
-        f'border-radius:50%;background-color:{luce};">'
-        f'</div><div><b style="color:#090d16;font-size:14px;">{titolo}</b><br>'
-        f'<span style="font-size:12.5px;font-weight:500;color:#1e293b;">{descrizione}</span></div></div>'
+        f'<div class="kpi-card-equal" style="border:1.5px solid {bordo};">'
+        f'<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">'
+        f'<div style="width:16px;height:16px;min-width:16px;border-radius:50%;background-color:{luce};"></div>'
+        f'<b style="color:#090d16;font-size:14px;">{titolo}</b>'
+        f'</div>'
+        f'<span style="font-size:12.5px;font-weight:500;color:#1e293b;line-height:1.35;">{descrizione}</span>'
+        f'</div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
 
 def render_batteria_stress(colore, livello_perc, descrizione):
     mappa = {
-        "VERDE": ("#065f46", "#059669", "#ffffff"),
-        "GIALLO": ("#92400e", "#d97706", "#ffffff"),
-        "ROSSO": ("#991b1b", "#dc2626", "#ffffff")
+        "VERDE": ("#065f46", "#059669"),
+        "GIALLO": ("#92400e", "#d97706"),
+        "ROSSO": ("#991b1b", "#dc2626")
     }
-    luce, bordo, sfondo = mappa.get(colore.upper(), ("#1e293b", "#64748b", "#ffffff"))
+    luce, bordo = mappa.get(colore.upper(), ("#1e293b", "#64748b"))
     box = (
-        f'<div style="background-color:{sfondo};border:1.5px solid {bordo};border-radius:16px;'
-        f'padding:14px 16px;height:100%;box-shadow:0 3px 10px rgba(15,23,42,0.05);opacity:1;">'
+        f'<div class="kpi-card-equal" style="border:1.5px solid {bordo};">'
+        f'<div>'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
         f'<b style="color:#090d16;font-size:14px;">Energia &amp; Stress</b>'
         f'<span style="font-size:12px;font-weight:800;color:{luce};">{livello_perc}</span></div>'
-        f'<div style="display:flex;align-items:center;margin-bottom:6px;">'
+        f'<div style="display:flex;align-items:center;margin-bottom:8px;">'
         f'<div style="width:100%;height:16px;border:1.5px solid #090d16;border-radius:6px;padding:2px;background-color:#e2e8f0;">'
         f'<div style="width:{livello_perc};height:100%;background-color:{luce};border-radius:3px;"></div></div>'
         f'<div style="width:4px;height:8px;background-color:#090d16;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
-        f'<span style="font-size:12.5px;font-weight:500;color:#1e293b;">{descrizione}</span></div>'
+        f'</div>'
+        f'<span style="font-size:12.5px;font-weight:500;color:#1e293b;line-height:1.35;">{descrizione}</span>'
+        f'</div>'
     )
     st.markdown(box, unsafe_allow_html=True)
 
@@ -2510,7 +2539,7 @@ def analyze_complete_day(dati_json):
         "REGOLA CARICO E MOVIMENTO: Controlla 'allerta_recupero_garmin'. Se 'attiva' e True o se la Body Battery Garmin e bassa / lo stress Garmin alto, invitalo subito a ridurre l'intensita di corsa e favorire il recupero.\n"
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal', 'differenza_caricate_meno_deficit_kcal' e 'saldo_rispetto_1600_kcal'.\n"
-        "REGOLA ALIMENTARE E ANALISI RECENTI: Vietata la carne bianca (pollo, tacchino, coniglio). Rispetta il budget netto su 1600 kcal e orienta i consigli alimentari tenendo conto dei referti recenti (LDL 127 mg/dl e glicemia 100 mg/dl a novembre): preferisci verdure, fibre, legumi, olio extravergine a crudo, pesce e uova, limitando zuccheri semplici, vino serale e taralli.\n"
+        "REGOLA ALIMENTARE E ANALISI RECENTI: Rispetta il budget netto su 1600 kcal e orienta i consigli alimentari tenendo conto dei referti recenti (LDL 127 mg/dl e glicemia 100 mg/dl a novembre): preferisci verdure, fibre, legumi, olio extravergine a crudo, pesce e uova, limitando zuccheri semplici, vino serale e taralli. NON menzionare mai carne bianca ne dire che non la mangia.\n"
         "PESO, BERSAGLIO 75 KG, CM GIROVITA E PREVISIONE: Controlla sempre 'peso_comunicato_stamattina_kg', 'confronto_peso_ieri_e_previsione' ('distanza_da_obiettivo_75_kg', 'variazione_addome_cm', 'variazione_vita_cm') e 'misure_corporee_attuali'.\n"
         "FORMATO OBBLIGATORIO: Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (senza testo fuori dal JSON) con queste chiavi esatte:\n"
         '{"led_dimagrimento": "VERDE|GIALLO|ROSSO", "led_allenamento": "VERDE|GIALLO|ROSSO", "termometro_stress": "VERDE|GIALLO|ROSSO", "consiglio_post_corsa": "testo o NESSUNO", "analisi": "testo in Markdown"}'
@@ -2547,10 +2576,10 @@ def analyze_complete_day(dati_json):
         f"{regole_comportamento}\n"
         f"Profilo atleta:\n{PROFILO_UTENTE}\n\n"
         f"Dati completi:\n{dati_json}\n\n"
-        "Se 'ha_corso_oggi' e True, in 'consiglio_post_corsa' scrivi in 2 frasi cosa mangiare subito dopo la corsa (senza carne bianca); altrimenti scrivi 'NESSUNO'.\n"
+        "Se 'ha_corso_oggi' e True, in 'consiglio_post_corsa' scrivi in 2 frasi cosa mangiare subito dopo la corsa; altrimenti scrivi 'NESSUNO'.\n"
         "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
         f"{titolo_punto_1}\n"
-        "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Entro 1600 Kcal, Mirato a Girovita, LDL 127 e Glicemia 100, Senza Carne Bianca):**\n"
+        "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Entro 1600 Kcal, Mirato a Girovita, LDL 127 e Glicemia 100):**\n"
         f"{titolo_punto_3}\n"
         "4. **Prossima Corsa (Quando, Ritmo e Movimento Leggero):**"
     )
@@ -2560,7 +2589,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere, l'obiettivo dei 75,00 kg e riduzione cm girovita, e i valori delle analisi recenti (LDL 127 mg/dl, glicemia 100 mg/dl). Se 'prima_delle_12' e True e non c'e vino registrato, non fare osservazioni ovvie sull'assenza di vino al mattino. Se 'huawei_inserito_oggi' e True e ci sono sia Garmin che Huawei, usa la media tra i due valori.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, rispettando il tetto di 1600 kcal giornaliere, l'obiettivo dei 75,00 kg e riduzione cm girovita, e i valori delle analisi recenti (LDL 127 mg/dl, glicemia 100 mg/dl). Non menzionare mai carne bianca ne dire che non la mangia. Se 'prima_delle_12' e True e non c'e vino registrato, non fare osservazioni ovvie sull'assenza di vino al mattino. Se 'huawei_inserito_oggi' e True e ci sono sia Garmin che Huawei, usa la media tra i due valori.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -2593,6 +2622,30 @@ def esegui_scarico_e_analisi_oggi():
     st.session_state['ultima_analisi'] = analyze_complete_day(dati_oggi_json)
     st.session_state['risposta_domanda'] = None
     st.session_state['auto_caricato_oggi'] = True
+
+
+def chiudi_giornata_ora():
+    now_chiusura = get_now_italia()
+    ora_chiusura_str = now_chiusura.strftime("%H:%M")
+    st.session_state['giornata_conclusa'] = True
+    st.session_state['ora_chiusura_giornata'] = ora_chiusura_str
+
+    garmin = get_garmin_client()
+    s_oggi = st.session_state.get('salute_oggi')
+    if not s_oggi:
+        s_oggi = get_daily_wellness(garmin, now_chiusura.date().isoformat())
+    passi_7gg = st.session_state.get('passi_7gg') or get_last_7_days_steps(garmin)
+    ultime_corse = st.session_state.get('ultime_corse') or get_recent_runs(garmin, max_activities=150)
+
+    dati_notte_json, corsa_oggi_trovata = build_today_smart_json(
+        garmin, s_oggi, passi_7gg, ultime_corse,
+        giornata_conclusa=True
+    )
+    st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
+    st.session_state['dati_json_correnti'] = dati_notte_json
+    st.session_state['ultima_analisi'] = analyze_complete_day(dati_notte_json)
+    st.session_state['risposta_domanda'] = None
+    st.session_state['messaggio_aggiornamento'] = f"Giornata chiusa alle {ora_chiusura_str}."
 
 
 def annulla_fine_giornata():
@@ -2913,7 +2966,7 @@ def avvia_app():
 
             render_banner_allerta_recupero_garmin(s_oggi_box)
 
-            col_gm1, col_gm2, col_gm3 = st.columns(3)
+            col_gm1, col_gm2 = st.columns(2)
             with col_gm1:
                 if st.button("Sincronizza Garmin Oggi", type="primary", key="btn_sync_garmin_oggi"):
                     with st.spinner("Scarico tutti i dati dimagrimento, stress e recupero da Garmin..."):
@@ -2934,44 +2987,6 @@ def avvia_app():
                             st.success(f"Trovate {len(runs_scaricate)} corse recenti.")
                         except Exception as e:
                             st.error(f"Errore scarico corse: {e}")
-
-            with col_gm3:
-                if st.session_state.get('giornata_conclusa'):
-                    if st.button("Annulla Fine Giornata", type="secondary", key="btn_annulla_fine_gm"):
-                        try:
-                            annulla_fine_giornata()
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Errore nell'annullamento fine giornata: {e}")
-                else:
-                    if st.button("Chiudi Giornata", type="secondary", key="btn_chiudi_giornata_gm"):
-                        with st.spinner("Chiudo la giornata (ora a letto) e calcolo il peso previsto per domattina..."):
-                            try:
-                                now_chiusura = get_now_italia()
-                                ora_chiusura_str = now_chiusura.strftime("%H:%M")
-                                st.session_state['giornata_conclusa'] = True
-                                st.session_state['ora_chiusura_giornata'] = ora_chiusura_str
-
-                                garmin = get_garmin_client()
-                                s_oggi = st.session_state.get('salute_oggi')
-                                if not s_oggi:
-                                    s_oggi = get_daily_wellness(garmin, now_chiusura.date().isoformat())
-                                passi_7gg = st.session_state.get('passi_7gg') or get_last_7_days_steps(garmin)
-                                ultime_corse = st.session_state.get('ultime_corse') or get_recent_runs(garmin, max_activities=150)
-
-                                dati_notte_json, corsa_oggi_trovata = build_today_smart_json(
-                                    garmin, s_oggi, passi_7gg, ultime_corse,
-                                    giornata_conclusa=True
-                                )
-                                st.session_state['corsa_oggi_trovata'] = corsa_oggi_trovata
-                                st.session_state['dati_json_correnti'] = dati_notte_json
-                                st.session_state['ultima_analisi'] = analyze_complete_day(dati_notte_json)
-                                st.session_state['risposta_domanda'] = None
-                                st.rerun()
-                            except Exception as e:
-                                st.session_state['giornata_conclusa'] = False
-                                st.session_state['ora_chiusura_giornata'] = None
-                                st.error(f"Errore nella chiusura serale: {e}")
 
         with st.container(border=True):
             st.markdown(
@@ -3073,25 +3088,11 @@ def avvia_app():
                 st.session_state["messaggio_aggiornamento"] = "Cena annullata: nessuna cena registrata."
                 st.rerun()
 
-        if quadro_stress_oggi.get("log_giornaliero"):
-            st.caption(
-                f"Cronologia stress oggi"
-                f"{' • Effettivo con vino/cena: ' + str(quadro_stress_oggi['valore_effettivo_con_carico']) if quadro_stress_oggi.get('penalita_extra', 0) > 0 else ''}: "
-                f"{quadro_stress_oggi['sequenza']}"
-            )
-
         render_contatore_dinamico(
             deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
             hw_attivo=hw_attivo,
             vino_pranzo=vino_pranzo_default, vino_cena=vino_cena_default
         )
-
-        if st.session_state.get('giornata_conclusa'):
-            ora_cl_msg = st.session_state.get('ora_chiusura_giornata') or ""
-            st.info(
-                f"Giornata chiusa alle **{ora_cl_msg}** (considerata come ora in cui vai a letto): "
-                f"se hai schiacciato il tasto per errore, usa **Annulla Fine Giornata** nel riquadro Garmin."
-            )
 
         if st.session_state.get('salute_oggi'):
             s_oggi = st.session_state['salute_oggi']
@@ -3192,10 +3193,13 @@ def avvia_app():
 
             c1, c2, c3 = st.columns(3)
             with c1:
+                st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
                 render_led("Dimagrimento", led_dim, testi_dim[led_dim])
             with c2:
+                st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
                 render_led("Allenamento", led_all, testi_all[led_all])
             with c3:
+                st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
                 render_batteria_stress(col_stress_reale, perc_stress_reale, desc_stress_reale)
 
             if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
@@ -3206,6 +3210,40 @@ def avvia_app():
 
             with st.container(border=True):
                 st.markdown(testo)
+
+            col_fg1, col_fg2 = st.columns(2)
+            with col_fg1:
+                if st.button(
+                    "Chiudi Giornata",
+                    type="primary" if not is_notte_curr else "secondary",
+                    key="btn_chiudi_giornata_sotto"
+                ):
+                    with st.spinner("Chiudo la giornata (ora a letto) e calcolo il peso previsto per domattina..."):
+                        try:
+                            chiudi_giornata_ora()
+                            st.rerun()
+                        except Exception as e:
+                            st.session_state['giornata_conclusa'] = False
+                            st.session_state['ora_chiusura_giornata'] = None
+                            st.error(f"Errore nella chiusura serale: {e}")
+            with col_fg2:
+                if st.button(
+                    "Annulla Giornata",
+                    type="primary" if is_notte_curr else "secondary",
+                    key="btn_annulla_giornata_sotto"
+                ):
+                    if is_notte_curr:
+                        try:
+                            annulla_fine_giornata()
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Errore nell'annullamento fine giornata: {e}")
+                    else:
+                        st.info("La giornata non è attualmente chiusa.")
+
+            if is_notte_curr:
+                ora_cl_msg = st.session_state.get('ora_chiusura_giornata') or ""
+                st.info(f"Giornata chiusa alle **{ora_cl_msg}** (considerata come ora in cui vai a letto).")
 
         if st.session_state.get('salute_oggi') or st.session_state.get('runs') or st.session_state.get('ultima_analisi'):
             st.markdown("### Chiedi al Coach")
