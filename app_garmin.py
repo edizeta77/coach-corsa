@@ -432,6 +432,7 @@ KCAL_PER_BICCHIERE_VINO = 100
 ALTEZZA_CM = 166.0
 ETA_ATLETA = 49
 IS_UOMO = True
+PESO_BERSAGLIO_KG = 75.0
 
 SOGLIA_BB_CRITICA = 30
 SOGLIA_BB_ATTENZIONE = 45
@@ -441,8 +442,13 @@ SOGLIA_STRESS_GM_ATTENZIONE = 38
 PROFILO_UTENTE = """
 - Sesso ed eta: Uomo, 49 anni
 - Altezza: 166 cm
-- Obiettivo primario: Dimagrimento con attenzione particolare alla riduzione del girovita/pancia, controllo del cortisolo, riduzione della ritenzione idrica e recupero.
+- Obiettivo primario: Raggiungere il peso target di 75,00 kg e ridurre i centimetri di girovita (addome/vita), tenendo sotto controllo cortisolo, ritenzione idrica e recupero.
 - Obiettivo secondario: Miglioramento graduale del passo senza accumulare fatica eccessiva.
+- Quadro analisi cliniche recenti (Lab. Sibillo, referto 17/11/2026 vs 10/09/2026):
+  - Colesterolo LDL salito da 88 a 127 mg/dl (vicino alla soglia borderline 130) e Colesterolo Totale a 196 mg/dl (HDL buono a 60 mg/dl, Trigliceridi ottimi a 74 mg/dl).
+  - Glicemia a digiuno salita da 90 a 100 mg/dl (entro il limite 105 mg/dl, ma al margine alto).
+  - Fegato (AST 21, ALT 19, Gamma GT 13), reni (Creatinina 0,93, Urea 31, Urato 4,6) ed emocromo (HGB 14,3 g/dL, Ferro 91 mcg/dl) regolari.
+  - Traduzione pratica nei consigli dietetici: dentro il budget massimo di 1600 kcal privilegia fibre (verdure, legumi), grassi insaturi (olio extravergine a crudo, pesce azzurro/magro, frutta secca misurata) e proteine consentite (pesce, uova, legumi, latticini magri), riducendo al minimo vino serale, taralli/prodotti da forno raffinati e grassi saturi che frenano il calo addominale e spingono in alto LDL e glicemia.
 - Frequenza corsa: Alternare uscite intense e uscite piu tranquille/recupero; curare il movimento leggero quotidiano (camminate) nei giorni in cui non si corre.
 - Fonte dati attivita e salute: Garmin Connect (scarico dati dimagrimento, BMR, calorie attive/totali, passi, minuti intensita, sonno, HRV, stress, Body Battery) + inserimenti manuali Huawei SOLO quando inseriti oggi (se ci sono entrambi, si usa la media tra i due valori) + registro separato vino e cena.
 - Regola allerta recupero Garmin ('allerta_recupero_garmin'):
@@ -453,7 +459,7 @@ PROFILO_UTENTE = """
   - Quando 'giornata_conclusa_vado_a_letto' e True, 'ora_letto_da_chiusura' e l'orario esatto in cui sta andando a dormire. Solo se 'cena_effettuata' e True e 'ora_cena' e presente, calcola le ore tra 'ora_cena' e 'ora_letto_da_chiusura'.
 - Regola vino, orario del giorno, pancia e ritenzione:
   - PRIMA DELLE 12:00 ('prima_delle_12' = True): NON menzionare mai che non ha bevuto vino! E' ovvio che al mattino non si beve vino; non fare osservazioni ovvie o banali sul vino prima di mezzogiorno.
-  - DOPO LE 12:00 o se ha dichiarato bicchieri di vino ('vino_totale_bicchieri' > 0): valuta l'effetto del vino (~100 kcal a bicchiere) su blocco temporaneo dell'uso dei grassi, ritenzione addominale e sonno.
+  - DOPO LE 12:00 o se ha dichiarato bicchieri di vino ('vino_totale_bicchieri' > 0): valuta l'effetto del vino (~100 kcal a bicchiere) su blocco temporaneo dell'uso dei grassi, ritenzione addominale, glicemia serale e sonno.
 - Regola calcolo stress (Garmin e Huawei):
   - Considera Huawei solo se 'huawei_inserito_oggi' e True.
   - Se ci sono sia stress Garmin che stress Huawei, usa la media tra i due valori ('stress_media_combinata'), citando entrambi chiaramente.
@@ -463,7 +469,7 @@ PROFILO_UTENTE = """
   - Se ci sono sia calorie Garmin che calorie Huawei, usa la media tra i due valori.
 - Regola Huawei sui passi/calorie: Quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai rimproverargli che non ha fatto passi.
 - Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
-- Regola confronto peso con ieri e previsione: Confronta sempre il peso reale di oggi con il peso di ieri e con l'eventuale previsione fatta ieri sera ('confronto_peso_ieri_e_previsione'), indicando con chiarezza se la previsione era stata indovinata o qual e stato lo scarto esatto.
+- Regola confronto peso con ieri, bersaglio 75 kg, cm girovita e previsione: Confronta sempre il peso reale di oggi con il peso di ieri, con la distanza dall'obiettivo di 75,00 kg ('distanza_da_obiettivo_75_kg'), con l'andamento dei centimetri del girovita ('variazione_addome_cm', 'variazione_vita_cm') e con l'eventuale previsione fatta ieri sera ('confronto_peso_ieri_e_previsione'), indicando con chiarezza se la previsione era stata indovinata o qual e stato lo scarto esatto.
 """
 
 
@@ -1226,7 +1232,7 @@ now_header = get_now_italia()
 st.markdown(
     f'<div class="hero-banner">'
     f'<div class="hero-title">Il mio diario atletico</div>'
-    f'<div class="hero-sub">Garmin &amp; Huawei • {now_header.strftime("%d/%m/%Y")} • Ore {now_header.strftime("%H:%M")}</div>'
+    f'<div class="hero-sub">Obiettivo 75,00 kg &amp; Girovita • {now_header.strftime("%d/%m/%Y")} • Ore {now_header.strftime("%H:%M")}</div>'
     f'</div>',
     unsafe_allow_html=True
 )
@@ -1286,11 +1292,32 @@ def costruisci_confronto_peso_ieri_e_previsione(misure_lista, data_riferimento_s
     if not m_ieri:
         m_ieri = next((m for m in misure_lista if isinstance(m, dict) and str(m.get("data") or "") < oggi_str), None)
 
+    m_rif = m_oggi if m_oggi else (misure_lista[0] if misure_lista and isinstance(misure_lista[0], dict) else None)
     peso_oggi = to_float_sicuro((m_oggi or {}).get("peso_kg"), None)
+    peso_attuale = to_float_sicuro((m_rif or {}).get("peso_kg"), None)
     peso_ieri = to_float_sicuro((m_ieri or {}).get("peso_kg"), None)
     data_ieri_reale = (m_ieri or {}).get("data") or ieri_str
 
     diff_vs_ieri = round(peso_oggi - peso_ieri, 2) if (peso_oggi is not None and peso_ieri is not None) else None
+    distanza_75 = round(peso_attuale - PESO_BERSAGLIO_KG, 2) if peso_attuale is not None else None
+
+    storico_addome = [
+        (m.get("data"), to_float_sicuro(m.get("addome_cm"), None))
+        for m in misure_lista
+        if isinstance(m, dict) and to_float_sicuro(m.get("addome_cm"), None) is not None
+    ]
+    addome_attuale = storico_addome[0][1] if len(storico_addome) >= 1 else None
+    addome_prec = next((val for _, val in storico_addome[1:] if val != addome_attuale), None) if len(storico_addome) >= 2 else None
+    var_addome = round(addome_attuale - addome_prec, 2) if (addome_attuale is not None and addome_prec is not None) else None
+
+    storico_vita = [
+        (m.get("data"), to_float_sicuro(m.get("vita_cm"), None))
+        for m in misure_lista
+        if isinstance(m, dict) and to_float_sicuro(m.get("vita_cm"), None) is not None
+    ]
+    vita_attuale = storico_vita[0][1] if len(storico_vita) >= 1 else None
+    vita_prec = next((val for _, val in storico_vita[1:] if val != vita_attuale), None) if len(storico_vita) >= 2 else None
+    var_vita = round(vita_attuale - vita_prec, 2) if (vita_attuale is not None and vita_prec is not None) else None
 
     prev_map = carica_previsioni_peso()
     prev_oggi = prev_map.get(oggi_str) if isinstance(prev_map, dict) else None
@@ -1310,6 +1337,13 @@ def costruisci_confronto_peso_ieri_e_previsione(misure_lista, data_riferimento_s
     return {
         "data_oggi": oggi_str,
         "peso_oggi_kg": peso_oggi,
+        "peso_attuale_riferimento_kg": peso_attuale,
+        "peso_bersaglio_kg": PESO_BERSAGLIO_KG,
+        "distanza_da_obiettivo_75_kg": distanza_75,
+        "addome_attuale_cm": addome_attuale,
+        "variazione_addome_cm": var_addome,
+        "vita_attuale_cm": vita_attuale,
+        "variazione_vita_cm": var_vita,
         "data_confronto_ieri": data_ieri_reale,
         "peso_ieri_kg": peso_ieri,
         "variazione_peso_vs_ieri_kg": diff_vs_ieri,
@@ -1634,6 +1668,7 @@ def costruisci_json_base_minimo():
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect",
         "allerta_recupero_garmin": valuta_allerta_recupero_garmin(salute_base),
+        "obiettivo_peso_target_kg": PESO_BERSAGLIO_KG,
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
@@ -1670,6 +1705,7 @@ def sincronizza_json_locale_veloce():
         oggi_str = now_it.date().isoformat()
         ora_str, fascia_str = get_fascia_oraria_info(now_it)
         misure = carica_misure()
+        dati_dict["obiettivo_peso_target_kg"] = PESO_BERSAGLIO_KG
         dati_dict["ora_attuale_italia"] = ora_str
         dati_dict["prima_delle_12"] = now_it.hour < 12
         dati_dict["fascia_pasto_attuale"] = fascia_str
@@ -2187,6 +2223,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect",
         "allerta_recupero_garmin": valuta_allerta_recupero_garmin(dati_giornata),
+        "obiettivo_peso_target_kg": PESO_BERSAGLIO_KG,
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
@@ -2254,6 +2291,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect",
         "allerta_recupero_garmin": valuta_allerta_recupero_garmin(salute_oggi),
+        "obiettivo_peso_target_kg": PESO_BERSAGLIO_KG,
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
@@ -2448,7 +2486,7 @@ def analyze_complete_day(dati_json):
     else:
         regola_vino_orario = (
             "REGOLA PANCIA, VINO, CENA E CHIUSURA A LETTO: Analizza 'vino_e_orari_serali'. "
-            "Se ci sono bicchieri di vino ('vino_totale_bicchieri' > 0), spiega concretamente l'effetto su blocco temporaneo dell'uso dei grassi, ritenzione addominale e riposo. "
+            "Se ci sono bicchieri di vino ('vino_totale_bicchieri' > 0), spiega concretamente l'effetto su blocco temporaneo dell'uso dei grassi, ritenzione addominale, glicemia serale e riposo. "
             "Se 'cena_effettuata' e False, NON ha cenato: non inventare orari di cena."
         )
 
@@ -2472,8 +2510,8 @@ def analyze_complete_day(dati_json):
         "REGOLA CARICO E MOVIMENTO: Controlla 'allerta_recupero_garmin'. Se 'attiva' e True o se la Body Battery Garmin e bassa / lo stress Garmin alto, invitalo subito a ridurre l'intensita di corsa e favorire il recupero.\n"
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal', 'differenza_caricate_meno_deficit_kcal' e 'saldo_rispetto_1600_kcal'.\n"
-        "REGOLA ALIMENTARE: Vietata la carne bianca (pollo, tacchino, coniglio). Se consigli cosa mangiare tra le 8:00 e le 14:00 o tra le 17:00 e le 20:00, rispetta il budget netto su 1600 kcal.\n"
-        "PESO, CONFRONTO CON IERI, PREVISIONE E MISURE: Controlla sempre 'peso_comunicato_stamattina_kg', 'confronto_peso_ieri_e_previsione' e 'misure_corporee_attuali'.\n"
+        "REGOLA ALIMENTARE E ANALISI RECENTI: Vietata la carne bianca (pollo, tacchino, coniglio). Rispetta il budget netto su 1600 kcal e orienta i consigli alimentari tenendo conto dei referti recenti (LDL 127 mg/dl e glicemia 100 mg/dl a novembre): preferisci verdure, fibre, legumi, olio extravergine a crudo, pesce e uova, limitando zuccheri semplici, vino serale e taralli.\n"
+        "PESO, BERSAGLIO 75 KG, CM GIROVITA E PREVISIONE: Controlla sempre 'peso_comunicato_stamattina_kg', 'confronto_peso_ieri_e_previsione' ('distanza_da_obiettivo_75_kg', 'variazione_addome_cm', 'variazione_vita_cm') e 'misure_corporee_attuali'.\n"
         "FORMATO OBBLIGATORIO: Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (senza testo fuori dal JSON) con queste chiavi esatte:\n"
         '{"led_dimagrimento": "VERDE|GIALLO|ROSSO", "led_allenamento": "VERDE|GIALLO|ROSSO", "termometro_stress": "VERDE|GIALLO|ROSSO", "consiglio_post_corsa": "testo o NESSUNO", "analisi": "testo in Markdown"}'
     )
@@ -2486,7 +2524,7 @@ def analyze_complete_day(dati_json):
             "Imposta 'consiglio_post_corsa' su 'NESSUNO'.\n"
             "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
             "1. **Resoconto Totale, Calorie e Obiettivo 1600 Kcal:**\n"
-            "2. **Previsione Peso di Domattina (In Kg Esatti, considerando pancia, ritenzione e bilancio):**\n"
+            "2. **Previsione Peso di Domattina (In Kg Esatti, Distanza da 75,00 kg e Ritenzione Girovita):**\n"
             "3. **Recupero Notturno, Stress e Stato Cena / Chiusura a Letto:**\n"
             "4. **Piano per Domani (Corsa o Riposo e Movimento Leggero):**"
         )
@@ -2500,9 +2538,9 @@ def analyze_complete_day(dati_json):
         else "1. **Contatore Calorie, Vino Pranzo/Cena e Saldo 1600 Kcal:**"
     )
     titolo_punto_3 = (
-        "3. **Peso Oggi vs Ieri, Esito Previsione Ieri Sera, Misure/Pancia, Sonno e Stress:**"
+        "3. **Percorso verso 75 kg, Cm Girovita (Addome/Vita), Esito Previsione, Sonno e Stress:**"
         if (prima_12 and vino_tot == 0)
-        else "3. **Peso Oggi vs Ieri, Esito Previsione Ieri Sera, Misure/Pancia, Vino, Stress e Cena:**"
+        else "3. **Percorso verso 75 kg, Cm Girovita (Addome/Vita), Esito Previsione, Vino, Stress e Cena:**"
     )
 
     prompt = (
@@ -2512,7 +2550,7 @@ def analyze_complete_day(dati_json):
         "Se 'ha_corso_oggi' e True, in 'consiglio_post_corsa' scrivi in 2 frasi cosa mangiare subito dopo la corsa (senza carne bianca); altrimenti scrivi 'NESSUNO'.\n"
         "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
         f"{titolo_punto_1}\n"
-        "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Entro il Budget 1600 Kcal, Senza Carne Bianca):**\n"
+        "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Entro 1600 Kcal, Mirato a Girovita, LDL 127 e Glicemia 100, Senza Carne Bianca):**\n"
         f"{titolo_punto_3}\n"
         "4. **Prossima Corsa (Quando, Ritmo e Movimento Leggero):**"
     )
@@ -2522,7 +2560,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere. Se 'prima_delle_12' e True e non c'e vino registrato, non fare osservazioni ovvie sull'assenza di vino al mattino. Se 'huawei_inserito_oggi' e True e ci sono sia Garmin che Huawei, usa la media tra i due valori.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere, l'obiettivo dei 75,00 kg e riduzione cm girovita, e i valori delle analisi recenti (LDL 127 mg/dl, glicemia 100 mg/dl). Se 'prima_delle_12' e True e non c'e vino registrato, non fare osservazioni ovvie sull'assenza di vino al mattino. Se 'huawei_inserito_oggi' e True e ci sono sia Garmin che Huawei, usa la media tra i due valori.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -2722,12 +2760,14 @@ def avvia_app():
         bf_stima_att = calcola_massa_grassa(peso_default, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
         confronto_peso = costruisci_confronto_peso_ieri_e_previsione(storico_misure, get_now_italia().date().isoformat())
 
+        dist_75 = confronto_peso.get("distanza_da_obiettivo_75_kg")
+        dist_75_txt = f"{dist_75:+.2f} kg da 75" if dist_75 is not None else "Target 75 kg"
         addome_txt = f"{addome_reale:.2f} cm" if addome_reale is not None else "—"
         bf_txt = f"{bf_stima_att}%" if bf_stima_att is not None else "—"
         st.markdown(
             f'<div class="sec-head">'
-            f'<span class="sec-title">1. Peso &amp; Misure</span>'
-            f'<span class="sec-meta">{peso_default:.2f} kg • Addome {addome_txt} • Grasso {bf_txt}</span>'
+            f'<span class="sec-title">1. Peso &amp; Girovita</span>'
+            f'<span class="sec-meta">{peso_default:.2f} kg ({dist_75_txt}) • Addome {addome_txt} • Grasso {bf_txt}</span>'
             f'</div>',
             unsafe_allow_html=True
         )
@@ -2793,6 +2833,8 @@ def avvia_app():
         if confronto_peso.get("peso_ieri_kg") is not None:
             var_txt = f" ({confronto_peso['variazione_peso_vs_ieri_kg']:+.2f} kg)" if confronto_peso.get("variazione_peso_vs_ieri_kg") is not None else ""
             parti_confronto.append(f"Ieri ({confronto_peso['data_confronto_ieri']}): {confronto_peso['peso_ieri_kg']:.2f} kg{var_txt}")
+        if confronto_peso.get("variazione_addome_cm") is not None:
+            parti_confronto.append(f"Addome: {confronto_peso['variazione_addome_cm']:+.2f} cm")
         if confronto_peso.get("peso_previsto_ieri_sera_kg") is not None:
             parti_confronto.append(confronto_peso["esito_previsione_ieri_sera"])
         if parti_confronto:
@@ -3138,9 +3180,9 @@ def avvia_app():
             )
 
             testi_dim = {
-                "VERDE": "In linea su calorie, vino e pancia",
-                "GIALLO": "Attenzione a bilancio calorico, vino o pancia",
-                "ROSSO": "Troppo vino o scostamento netto su pancia/budget"
+                "VERDE": "In linea su calorie, vino e girovita",
+                "GIALLO": "Attenzione a bilancio calorico, vino o girovita",
+                "ROSSO": "Troppo vino o scostamento netto su girovita/budget"
             }
             testi_all = {
                 "VERDE": "Recupero o stimolo adeguato",
@@ -3167,7 +3209,7 @@ def avvia_app():
 
         if st.session_state.get('salute_oggi') or st.session_state.get('runs') or st.session_state.get('ultima_analisi'):
             st.markdown("### Chiedi al Coach")
-            domanda = st.text_input("Domanda su calorie, vino pranzo/cena, pancia/ritenzione, stress o corsa:")
+            domanda = st.text_input("Domanda su calorie, vino pranzo/cena, girovita/ritenzione, stress o corsa:")
             if st.button("Invia domanda", type="primary"):
                 if domanda.strip():
                     with st.spinner("Risposta in corso..."):
