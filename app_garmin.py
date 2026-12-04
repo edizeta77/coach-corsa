@@ -134,6 +134,41 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     border-radius: 999px;
 }
 
+/* Box avviso recupero critico Garmin */
+.alert-recupero-rosso {
+    background-color: #fef2f2 !important;
+    border: 2px solid #dc2626 !important;
+    border-left: 7px solid #991b1b !important;
+    border-radius: 16px;
+    padding: 13px 16px;
+    margin-top: 8px;
+    margin-bottom: 14px;
+    color: #090d16 !important;
+    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.12);
+}
+.alert-recupero-giallo {
+    background-color: #fffbeb !important;
+    border: 2px solid #d97706 !important;
+    border-left: 7px solid #92400e !important;
+    border-radius: 16px;
+    padding: 13px 16px;
+    margin-top: 8px;
+    margin-bottom: 14px;
+    color: #090d16 !important;
+    box-shadow: 0 4px 12px rgba(217, 119, 6, 0.10);
+}
+.alert-recupero-titolo {
+    font-size: 14.5px;
+    font-weight: 800;
+    margin-bottom: 4px;
+}
+.alert-recupero-testo {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.45;
+    color: #1e293b !important;
+}
+
 .hero-banner {
     background: linear-gradient(130deg, #0b1324 0%, #065f46 58%, #0d9488 100%);
     color: #ffffff !important;
@@ -403,6 +438,12 @@ ALTEZZA_CM = 166.0
 ETA_ATLETA = 49
 IS_UOMO = True
 
+# Soglie critiche di recupero Garmin
+SOGLIA_BB_CRITICA = 30
+SOGLIA_BB_ATTENZIONE = 45
+SOGLIA_STRESS_GM_CRITICA = 45
+SOGLIA_STRESS_GM_ATTENZIONE = 38
+
 PROFILO_UTENTE = """
 - Sesso ed eta: Uomo, 49 anni
 - Altezza: 166 cm
@@ -410,6 +451,8 @@ PROFILO_UTENTE = """
 - Obiettivo secondario: Miglioramento graduale del passo senza accumulare fatica eccessiva.
 - Frequenza corsa: Alternare uscite intense e uscite piu tranquille/recupero; curare il movimento leggero quotidiano (camminate) nei giorni in cui non si corre.
 - Fonte dati attivita e salute: Garmin Connect (scarico completo dati dimagrimento, BMR, calorie attive/totali, passi, minuti intensita, sonno, HRV, stress, Body Battery) e inserimenti separati Huawei (solo quando usa l'orologio Huawei) + registro separato vino e cena.
+- Regola allerta recupero Garmin ('allerta_recupero_garmin'):
+  - Se 'attiva' e True, tieni conto che la Body Battery Garmin e bassa o lo stress Garmin ha superato la soglia di recupero: segnala chiaramente il rischio di cortisolo alto e ritenzione idrica sulla pancia e invita ad alleggerire l'intensita.
 - Regola cena e chiusura giornata = orario in cui va a letto:
   - La cena e registrata SOLO se l'atleta ha premuto il tasto 'Ho Cenato' ('cena_effettuata' = True).
   - Se 'cena_effettuata' e False, NON ha cenato: 'ora_cena' e None e NON devi mai inventare o ipotizzare alcun orario di cena.
@@ -787,7 +830,6 @@ def registra_rilevazione_stress_in_log(fonte, valore, minuti=0, timestamp_str=No
         return normalizza_log_stress_giorno(st.session_state.get("log_stress_giorno"), oggi_it)
 
     log_att = normalizza_log_stress_giorno(st.session_state.get("log_stress_giorno"), oggi_it)
-    # Evita duplicati identici consecutivi
     if log_att and log_att[-1]["fonte"] == fonte and log_att[-1]["valore"] == int(val_int) and log_att[-1]["data_ora"] == ts_eff:
         return log_att
     log_att.append({
@@ -802,11 +844,102 @@ def registra_rilevazione_stress_in_log(fonte, valore, minuti=0, timestamp_str=No
     return log_att
 
 
+def valuta_allerta_recupero_garmin(salute_dict=None):
+    """
+    Controlla automaticamente se la Body Battery o lo stress Garmin hanno superato
+    le soglie critiche di recupero, restituendo un dizionario strutturato per UI e AI.
+    """
+    s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
+    if not isinstance(s, dict):
+        return {"attiva": False, "livello": "OK", "motivi": [], "consiglio": ""}
+
+    bb = to_int_sicuro(s.get("body_battery_attuale"), None)
+    stress_gm = to_int_sicuro(s.get("stress_garmin_valore"), None)
+    if stress_gm is None or stress_gm <= 0:
+        stress_gm = to_int_sicuro(s.get("stress_ultimo_aggiornato"), None)
+
+    ha_bb = bb is not None and bb >= 0
+    ha_stress = stress_gm is not None and stress_gm > 0
+
+    if not ha_bb and not ha_stress:
+        return {"attiva": False, "livello": "OK", "motivi": [], "consiglio": ""}
+
+    livello = "OK"
+    motivi = []
+
+    if ha_bb:
+        if bb <= SOGLIA_BB_CRITICA:
+            livello = "ROSSO"
+            motivi.append(f"Body Battery critica a {bb}/100 (soglia ≤ {SOGLIA_BB_CRITICA})")
+        elif bb <= SOGLIA_BB_ATTENZIONE:
+            if livello != "ROSSO":
+                livello = "GIALLO"
+            motivi.append(f"Body Battery bassa a {bb}/100 (soglia ≤ {SOGLIA_BB_ATTENZIONE})")
+
+    if ha_stress:
+        if stress_gm >= SOGLIA_STRESS_GM_CRITICA:
+            livello = "ROSSO"
+            motivi.append(f"Stress Garmin alto a {stress_gm}/100 (soglia ≥ {SOGLIA_STRESS_GM_CRITICA})")
+        elif stress_gm >= SOGLIA_STRESS_GM_ATTENZIONE:
+            if livello != "ROSSO":
+                livello = "GIALLO"
+            motivi.append(f"Stress Garmin in aumento a {stress_gm}/100 (soglia ≥ {SOGLIA_STRESS_GM_ATTENZIONE})")
+
+    if livello == "OK":
+        return {
+            "attiva": False,
+            "livello": "OK",
+            "body_battery": bb if ha_bb else None,
+            "stress_garmin": stress_gm if ha_stress else None,
+            "motivi": [],
+            "consiglio": ""
+        }
+
+    if livello == "ROSSO":
+        consiglio = (
+            "Recupero incompleto e cortisolo elevato: evita uscite di corsa intense oggi, "
+            "limita l'attività a una camminata leggera, evita il vino ed effettua una cena leggera e anticipata."
+        )
+    else:
+        consiglio = (
+            "Carico fisiologico sopra la media: non forzare i ritmi di corsa, "
+            "mantieni il deficit senza tagli eccessivi ed evita alcolici per favorire il recupero notturno."
+        )
+
+    return {
+        "attiva": True,
+        "livello": livello,
+        "body_battery": bb if ha_bb else None,
+        "stress_garmin": stress_gm if ha_stress else None,
+        "motivi": motivi,
+        "consiglio": consiglio
+    }
+
+
+def render_banner_allerta_recupero_garmin(salute_dict=None):
+    allerta = valuta_allerta_recupero_garmin(salute_dict)
+    if not allerta.get("attiva"):
+        return
+
+    livello = allerta["livello"]
+    css_cls = "alert-recupero-rosso" if livello == "ROSSO" else "alert-recupero-giallo"
+    colore_titolo = "#991b1b" if livello == "ROSSO" else "#92400e"
+    etichetta = (
+        "ALLERTA RECUPERO GARMIN (Soglia Critica Superata)"
+        if livello == "ROSSO"
+        else "ATTENZIONE RECUPERO GARMIN (Affaticamento in Corso)"
+    )
+    motivi_str = " • ".join(allerta["motivi"])
+    st.markdown(
+        f'<div class="{css_cls}">'
+        f'<div class="alert-recupero-titolo" style="color:{colore_titolo} !important;">{etichetta}</div>'
+        f'<div class="alert-recupero-testo"><b>{motivi_str}</b><br>{allerta["consiglio"]}</div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+
+
 def calcola_quadro_stress_cronologico(salute_dict=None, hw_dict=None):
-    """
-    Usa Huawei SOLO se oggi l'atleta ha esplicitamente registrato dati Huawei ('usa_huawei_oggi' = True).
-    Se usa solo Garmin tutta la giornata, non mostra ne trascina stress Huawei.
-    """
     oggi_it = get_now_italia().date().isoformat()
     s = salute_dict if isinstance(salute_dict, dict) else st.session_state.get("salute_oggi")
     hw = hw_dict if isinstance(hw_dict, dict) else carica_dati_huawei()
@@ -953,7 +1086,7 @@ def calcola_stato_stress_energia_reale(quadro_stress, bb_val):
     penalita_extra = to_int_sicuro(q.get("penalita_extra"), 0)
 
     ha_stress = isinstance(stress_eff, int) and stress_eff > 0
-    ha_bb = isinstance(bb_val, int) and bb_val >= 0
+    ha_bb = isinstance(bb_val, int) and bb >= 0
 
     if not ha_stress and not ha_bb:
         return "GIALLO", "50%", "Dato non ancora rilevato"
@@ -970,9 +1103,9 @@ def calcola_stato_stress_energia_reale(quadro_stress, bb_val):
     else:
         perc_num = max(5, min(100, 100 - stress_eff))
 
-    if (ha_stress and stress_eff >= 50) or (ha_bb and (bb_val - penalita_extra) <= 30):
+    if (ha_stress and stress_eff >= SOGLIA_STRESS_GM_CRITICA) or (ha_bb and (bb_val - penalita_extra) <= SOGLIA_BB_CRITICA):
         colore = "ROSSO"
-    elif (ha_stress and stress_eff >= 35) or (ha_bb and (bb_val - penalita_extra) <= 55):
+    elif (ha_stress and stress_eff >= SOGLIA_STRESS_GM_ATTENZIONE) or (ha_bb and (bb_val - penalita_extra) <= SOGLIA_BB_ATTENZIONE):
         colore = "GIALLO"
     else:
         colore = "VERDE"
@@ -1003,11 +1136,11 @@ def calcola_led_dimagrimento_coerente(deficit_kcal, cal_hw, cal_garmin, quadro_s
     if tot_vino == 2 or vc >= 2:
         return "GIALLO"
 
-    if ha_stress and stress_rif >= 50:
+    if ha_stress and stress_rif >= SOGLIA_STRESS_GM_CRITICA:
         return "GIALLO"
 
     if saldo_1600 >= 0 or diff_def >= -150:
-        if ha_stress and stress_rif >= 38:
+        if ha_stress and stress_rif >= SOGLIA_STRESS_GM_ATTENZIONE:
             return "GIALLO"
         return "VERDE"
 
@@ -1268,7 +1401,6 @@ def _scrivi_dati_huawei(dati):
 
 
 def salva_solo_dati_huawei(calorie, stress=None):
-    """Salva esclusivamente i dati Huawei senza toccare vino o cena."""
     now_it = get_now_italia()
     oggi_it = now_it.date().isoformat()
     ts_str = format_timestamp_italia(now_it)
@@ -1297,7 +1429,6 @@ def salva_solo_dati_huawei(calorie, stress=None):
 
 
 def azzera_dati_huawei_oggi():
-    """Rimuove i dati Huawei di oggi se si usa solo Garmin."""
     now_it = get_now_italia()
     oggi_it = now_it.date().isoformat()
     ts_str = format_timestamp_italia(now_it)
@@ -1321,7 +1452,6 @@ def azzera_dati_huawei_oggi():
 
 
 def salva_solo_vino(vino_pranzo=0, vino_cena=0):
-    """Salva solo i bicchieri di vino senza toccare ne attivare lo stress Huawei."""
     now_it = get_now_italia()
     oggi_it = now_it.date().isoformat()
     ts_str = format_timestamp_italia(now_it)
@@ -1404,6 +1534,8 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
 
     dati_dict["usa_huawei_oggi"] = usa_hw
     dati_dict["dati_huawei_manuali"] = huawei_dati
+    dati_dict["allerta_recupero_garmin"] = valuta_allerta_recupero_garmin(salute)
+
     if usa_hw and calorie_hw is not None:
         salute["calorie_huawei_manuali_kcal"] = int(calorie_hw)
     else:
@@ -1499,6 +1631,7 @@ def costruisci_json_base_minimo():
 
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect + Huawei" if hw_curr.get("usa_huawei_oggi") else "Garmin Connect",
+        "allerta_recupero_garmin": valuta_allerta_recupero_garmin(salute_base),
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
@@ -1762,7 +1895,6 @@ def get_recent_runs(client, max_activities=150):
 
 
 def get_daily_wellness(client, data_str):
-    """Scarica tutti i dati utili Garmin per il dimagrimento, il recupero e il carico."""
     now_it = get_now_italia()
     ts_scarico = format_timestamp_italia(now_it)
     dati = {
@@ -2050,6 +2182,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
 
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect + Huawei" if hw_curr.get("usa_huawei_oggi") else "Garmin Connect",
+        "allerta_recupero_garmin": valuta_allerta_recupero_garmin(dati_giornata),
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
@@ -2114,6 +2247,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
 
     pacchetto = {
         "fonte_salute_attiva": "Garmin Connect + Huawei" if hw_curr.get("usa_huawei_oggi") else "Garmin Connect",
+        "allerta_recupero_garmin": valuta_allerta_recupero_garmin(salute_oggi),
         "tetto_massimo_giornaliero_kcal": TETTO_MASSIMO_KCAL,
         "deficit_calorico_target_kcal": deficit_curr,
         "contatore_calorie": calcola_contatore_calorie_e_deficit(
@@ -2329,7 +2463,7 @@ def analyze_complete_day(dati_json):
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
         f"{regola_vino_orario}\n"
         f"{regola_stress_fonte}\n"
-        "REGOLA CARICO E MOVIMENTO: Se corre con intensita elevata troppo spesso e lo stress o la fatica restano alti, invitalo ad alternare corse piu tranquille e a curare il movimento leggero quotidiano nei giorni senza corsa.\n"
+        "REGOLA CARICO E MOVIMENTO: Controlla 'allerta_recupero_garmin'. Se 'attiva' e True o se la Body Battery Garmin e bassa / lo stress Garmin alto, invitalo subito a ridurre l'intensita di corsa e favorire il recupero.\n"
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal', 'differenza_caricate_meno_deficit_kcal' e 'saldo_rispetto_1600_kcal'.\n"
         "REGOLA ALIMENTARE: Vietata la carne bianca (pollo, tacchino, coniglio). Se consigli cosa mangiare tra le 8:00 e le 14:00 o tra le 17:00 e le 20:00, rispetta il budget netto su 1600 kcal.\n"
@@ -2522,6 +2656,9 @@ def avvia_app():
                     ora_cena_curr = huawei_oggi.get("ora_cena") if cena_effettuata_curr else None
                 except Exception as e:
                     st.error(f"Errore nello scarico automatico iniziale: {e}")
+
+        # AVVISO AUTOMATICO RECUPERO GARMIN IN TESTA ALL'APP
+        render_banner_allerta_recupero_garmin(st.session_state.get("salute_oggi"))
 
         calorie_garmin_oggi = get_calorie_garmin_attuali()
         quadro_stress_oggi = calcola_quadro_stress_cronologico(st.session_state.get("salute_oggi"), huawei_oggi)
@@ -2721,6 +2858,8 @@ def avvia_app():
                 g_c2.metric("Basali (BMR)", f"{to_int_sicuro(s_oggi_box.get('calorie_a_riposo_bmr'), 0)} kcal")
                 g_c3.metric("Stress Medio GM", f"{stress_gm_val if stress_gm_val is not None else 'N/D'}")
                 g_c4.metric("Body Battery", f"{s_oggi_box.get('body_battery_attuale', 'N/D')}")
+
+            render_banner_allerta_recupero_garmin(s_oggi_box)
 
             col_gm1, col_gm2, col_gm3 = st.columns(3)
             with col_gm1:
