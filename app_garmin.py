@@ -636,6 +636,83 @@ def salva_stato_remoto_gist(patch_dict):
         return False
 
 
+def normalizza_orario_cena_registrata(ora_val):
+    if isinstance(ora_val, dt_time):
+        return ora_val.strftime("%H:%M")
+    if ora_val is None:
+        return None
+    s = str(ora_val).strip().replace(".", ":")
+    if not s or "-" in s or s.lower() in ("none", "n/d", "no"):
+        return None
+    m = re.match(r"^(\d{1,2}):(\d{1,2})$", s)
+    if not m:
+        return None
+    hh = int(m.group(1))
+    mm = int(m.group(2))
+    if hh < 0 or hh > 23 or mm < 0 or mm > 59:
+        return None
+    return f"{hh:02d}:{mm:02d}"
+
+
+def normalizza_dati_huawei(dati, oggi_it):
+    if not isinstance(dati, dict) or dati.get("data") != oggi_it:
+        return {
+            "data": oggi_it,
+            "calorie_huawei": None,
+            "stress_huawei": None,
+            "aggiornato_alle_huawei": None,
+            "vino_pranzo": 0,
+            "vino_cena": 0,
+            "cena_effettuata": False,
+            "ora_cena": None,
+            "aggiornato_alle": None
+        }
+    cal_raw = to_int_sicuro(dati.get("calorie_huawei"), None)
+    stress_raw = to_int_sicuro(dati.get("stress_huawei"), None)
+    cal = cal_raw if (cal_raw is not None and cal_raw > 0) else None
+    stress = stress_raw if (stress_raw is not None and stress_raw > 0) else None
+    vp = max(0, to_int_sicuro(dati.get("vino_pranzo"), 0))
+    vc = max(0, to_int_sicuro(dati.get("vino_cena"), 0))
+    ha_cenato = bool(dati.get("cena_effettuata", False))
+    ora_cena_norm = normalizza_orario_cena_registrata(dati.get("ora_cena")) if ha_cenato else None
+    if ha_cenato and not ora_cena_norm:
+        ha_cenato = False
+    ts = str(dati.get("aggiornato_alle") or "").strip() or None
+    ts_hw = str(dati.get("aggiornato_alle_huawei") or (ts if (cal or stress) else "") or "").strip() or None
+    return {
+        "data": oggi_it,
+        "calorie_huawei": cal,
+        "stress_huawei": stress,
+        "aggiornato_alle_huawei": ts_hw,
+        "vino_pranzo": vp,
+        "vino_cena": vc,
+        "cena_effettuata": ha_cenato,
+        "ora_cena": ora_cena_norm if ha_cenato else None,
+        "aggiornato_alle": ts
+    }
+
+
+def normalizza_log_stress_giorno(log_list, oggi_it):
+    if not isinstance(log_list, list):
+        return []
+    pulito = []
+    for item in log_list:
+        if not isinstance(item, dict):
+            continue
+        ts_str = str(item.get("data_ora") or "").strip()
+        fonte = str(item.get("fonte") or "").strip()
+        val = to_int_sicuro(item.get("valore"), None)
+        if ts_str.startswith(oggi_it) and fonte in ("Huawei", "Garmin") and val is not None and val > 0:
+            pulito.append({
+                "data_ora": ts_str,
+                "fonte": fonte,
+                "valore": int(val),
+                "minuti": max(0, to_int_sicuro(item.get("minuti"), 0))
+            })
+    pulito.sort(key=lambda x: x.get("data_ora", ""))
+    return pulito
+
+
 def sincronizza_tutto_da_gist_all_avvio():
     if st.session_state.get("_init_gist_fatto"):
         return
@@ -687,22 +764,7 @@ def sincronizza_tutto_da_gist_all_avvio():
         st.session_state["log_stress_giorno"] = normalizza_log_stress_giorno(dati["log_stress_giorno"], oggi_it)
 
 
-def normalizza_orario_cena_registrata(ora_val):
-    if isinstance(ora_val, dt_time):
-        return ora_val.strftime("%H:%M")
-    if ora_val is None:
-        return None
-    s = str(ora_val).strip().replace(".", ":")
-    if not s or "-" in s or s.lower() in ("none", "n/d", "no"):
-        return None
-    m = re.match(r"^(\d{1,2}):(\d{1,2})$", s)
-    if not m:
-        return None
-    hh = int(m.group(1))
-    mm = int(m.group(2))
-    if hh < 0 or hh > 23 or mm < 0 or mm > 59:
-        return None
-    return f"{hh:02d}:{mm:02d}"
+sincronizza_tutto_da_gist_all_avvio()
 
 
 def parse_orario_hhmm(ora_str, default_time=None):
@@ -853,27 +915,6 @@ def estrai_stress_e_minuti_garmin(summary):
         )
     minuti_misurati = int(round(sec_tot / 60.0)) if sec_tot > 0 else 0
     return stress_val, minuti_misurati
-
-
-def normalizza_log_stress_giorno(log_list, oggi_it):
-    if not isinstance(log_list, list):
-        return []
-    pulito = []
-    for item in log_list:
-        if not isinstance(item, dict):
-            continue
-        ts_str = str(item.get("data_ora") or "").strip()
-        fonte = str(item.get("fonte") or "").strip()
-        val = to_int_sicuro(item.get("valore"), None)
-        if ts_str.startswith(oggi_it) and fonte in ("Huawei", "Garmin") and val is not None and val > 0:
-            pulito.append({
-                "data_ora": ts_str,
-                "fonte": fonte,
-                "valore": int(val),
-                "minuti": max(0, to_int_sicuro(item.get("minuti"), 0))
-            })
-    pulito.sort(key=lambda x: x.get("data_ora", ""))
-    return pulito
 
 
 def registra_rilevazione_stress_in_log(fonte, valore, minuti=0, timestamp_str=None):
@@ -1521,8 +1562,6 @@ def calcola_modello_apprendimento_stress_peso():
     }
 
 
-sincronizza_tutto_da_gist_all_avvio()
-
 now_header = get_now_italia()
 st.markdown(
     f'<div class="hero-banner">'
@@ -1677,44 +1716,6 @@ def salva_deficit(deficit_kcal):
         pass
     salva_stato_remoto_gist({"deficit_kcal": val})
     return val
-
-
-def normalizza_dati_huawei(dati, oggi_it):
-    if not isinstance(dati, dict) or dati.get("data") != oggi_it:
-        return {
-            "data": oggi_it,
-            "calorie_huawei": None,
-            "stress_huawei": None,
-            "aggiornato_alle_huawei": None,
-            "vino_pranzo": 0,
-            "vino_cena": 0,
-            "cena_effettuata": False,
-            "ora_cena": None,
-            "aggiornato_alle": None
-        }
-    cal_raw = to_int_sicuro(dati.get("calorie_huawei"), None)
-    stress_raw = to_int_sicuro(dati.get("stress_huawei"), None)
-    cal = cal_raw if (cal_raw is not None and cal_raw > 0) else None
-    stress = stress_raw if (stress_raw is not None and stress_raw > 0) else None
-    vp = max(0, to_int_sicuro(dati.get("vino_pranzo"), 0))
-    vc = max(0, to_int_sicuro(dati.get("vino_cena"), 0))
-    ha_cenato = bool(dati.get("cena_effettuata", False))
-    ora_cena_norm = normalizza_orario_cena_registrata(dati.get("ora_cena")) if ha_cenato else None
-    if ha_cenato and not ora_cena_norm:
-        ha_cenato = False
-    ts = str(dati.get("aggiornato_alle") or "").strip() or None
-    ts_hw = str(dati.get("aggiornato_alle_huawei") or (ts if (cal or stress) else "") or "").strip() or None
-    return {
-        "data": oggi_it,
-        "calorie_huawei": cal,
-        "stress_huawei": stress,
-        "aggiornato_alle_huawei": ts_hw,
-        "vino_pranzo": vp,
-        "vino_cena": vc,
-        "cena_effettuata": ha_cenato,
-        "ora_cena": ora_cena_norm if ha_cenato else None,
-        "aggiornato_alle": ts
-    }
 
 
 def carica_dati_huawei():
