@@ -477,7 +477,10 @@ PROFILO_UTENTE = """
   - Fegato (AST 21, ALT 19, Gamma GT 13), reni (Creatinina 0,93, Urea 31, Urato 4,6) ed emocromo (HGB 14,3 g/dL, Ferro 91 mcg/dl) regolari.
   - Traduzione pratica nei consigli dietetici: dentro il budget massimo di 1600 kcal privilegia fibre (verdure, legumi), grassi insaturi (olio extravergine a crudo, pesce azzurro/magro, frutta secca misurata) e proteine consentite (pesce, uova, legumi, latticini magri), riducendo al minimo vino serale, taralli/prodotti da forno raffinati e grassi saturi che frenano il calo addominale e spingono in alto LDL e glicemia.
 - Frequenza corsa: Alternare uscite intense e uscite piu tranquille/recupero; curare il movimento leggero quotidiano (camminate) nei giorni in cui non si corre.
-- Fonte dati attivita e salute: Garmin Connect (scarico dati dimagrimento, BMR, calorie attive/totali, passi, minuti intensita, sonno, HRV, stress, Body Battery) + inserimenti manuali Huawei SOLO quando inseriti oggi (se ci sono entrambi, si usa la media tra i due valori) + registro separato vino e cena.
+- Fonte dati attivita e salute: Garmin Connect (scarico dati dimagrimento, BMR, calorie attive/totali, passi, minuti intensita, sonno, HRV, stress, Body Battery) + inserimenti manuali Huawei SOLO quando inseriti oggi (se ci sono entrambi, si usa la media tra i due valori) + storico giornaliero Huawei sul Gist per il giorno prima + registro separato vino e cena.
+- Regola apprendimento automatico stress-peso ('apprendimento_stress_peso'):
+  - L'app registra ogni sera lo stress effettivo, i passi, il bilancio calorico e il peso previsto per il mattino dopo, confrontandoli poi con il peso reale registrato al mattino.
+  - Usa 'apprendimento_stress_peso' ('fattore_correzione_stress_alto_kg', 'scarto_medio_stress_alto_kg', 'scarto_medio_stress_normale_kg', 'storico_recente_stress_peso') per calibrare la previsione del peso di domattina e per spiegare al mattino se uno scarto sulla bilancia dipende da ritenzione idrica da cortisolo/stress alto o dal deficit/passi del giorno precedente.
 - Regola allerta recupero Garmin ('allerta_recupero_garmin'):
   - Se 'attiva' e True, tieni conto che la Body Battery Garmin e bassa o lo stress Garmin ha superato la soglia di recupero: segnala chiaramente il rischio di cortisolo alto e ritenzione idrica sulla pancia e invita ad alleggerire l'intensita.
 - Regola cena e chiusura giornata = orario in cui va a letto:
@@ -488,11 +491,11 @@ PROFILO_UTENTE = """
   - PRIMA DELLE 12:00 ('prima_delle_12' = True): NON menzionare mai che non ha bevuto vino! E' ovvio che al mattino non si beve vino; non fare osservazioni ovvie o banali sul vino prima di mezzogiorno.
   - DOPO LE 12:00 o se ha dichiarato bicchieri di vino ('vino_totale_bicchieri' > 0): valuta l'effetto del vino (~100 kcal a bicchiere) su blocco temporaneo dell'uso dei grassi, ritenzione addominale, glicemia serale e sonno.
 - Regola calcolo stress (Garmin e Huawei):
-  - Considera Huawei solo se 'huawei_inserito_oggi' e True.
+  - Considera Huawei per oggi solo se 'huawei_inserito_oggi' e True.
   - Se ci sono sia stress Garmin che stress Huawei, usa la media tra i due valori ('stress_media_combinata'), citando entrambi chiaramente.
   - Se c'e solo Garmin, usa solo Garmin. Se c'e solo Huawei, usa solo Huawei.
 - Regola calorie (Garmin e Huawei):
-  - Considera le calorie Huawei solo se 'huawei_inserito_oggi' e True.
+  - Considera le calorie Huawei per oggi solo se 'huawei_inserito_oggi' e True.
   - Se ci sono sia calorie Garmin che calorie Huawei, usa la media tra i due valori.
 - Regola Huawei sui passi/calorie: Quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai rimproverargli che non ha fatto passi.
 - Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero. Non scrivere mai che non mangia carne bianca o di evitarla perche non gli piace.
@@ -652,6 +655,12 @@ def sincronizza_tutto_da_gist_all_avvio():
     if isinstance(dati.get("previsioni_peso"), dict):
         st.session_state["previsioni_peso_mem"] = dati["previsioni_peso"]
 
+    if isinstance(dati.get("storico_huawei"), dict):
+        st.session_state["storico_huawei_mem"] = dati["storico_huawei"]
+
+    if isinstance(dati.get("storico_stress_peso"), dict):
+        st.session_state["storico_stress_peso_mem"] = dati["storico_stress_peso"]
+
     if dati.get("deficit_kcal") is not None:
         val_def = max(0, to_int_sicuro(dati.get("deficit_kcal"), DEFICIT_DEFAULT_KCAL))
         st.session_state["deficit_mem"] = val_def
@@ -670,6 +679,9 @@ def sincronizza_tutto_da_gist_all_avvio():
                 json.dump(norm_hw, f, indent=2, ensure_ascii=False)
         except Exception:
             pass
+    elif isinstance(dati.get("storico_huawei"), dict) and isinstance(dati["storico_huawei"].get(oggi_it), dict):
+        norm_hw = normalizza_dati_huawei(dati["storico_huawei"][oggi_it], oggi_it)
+        st.session_state["huawei_dati_mem"] = norm_hw
 
     if isinstance(dati.get("log_stress_giorno"), list):
         st.session_state["log_stress_giorno"] = normalizza_log_stress_giorno(dati["log_stress_giorno"], oggi_it)
@@ -1253,6 +1265,262 @@ def calcola_budget_pasti_giornaliero(deficit_kcal, calorie_caricate_effettive=0,
     }
 
 
+def carica_storico_huawei():
+    if isinstance(st.session_state.get("storico_huawei_mem"), dict):
+        return st.session_state["storico_huawei_mem"]
+    dati_gist = carica_stato_remoto_gist()
+    if isinstance(dati_gist, dict) and isinstance(dati_gist.get("storico_huawei"), dict):
+        st.session_state["storico_huawei_mem"] = dati_gist["storico_huawei"]
+        return dati_gist["storico_huawei"]
+    st.session_state["storico_huawei_mem"] = {}
+    return {}
+
+
+def archivia_huawei_nel_giorno(dati_giorno):
+    if not isinstance(dati_giorno, dict) or not dati_giorno.get("data"):
+        return
+    data_k = str(dati_giorno["data"])[:10]
+    storico = dict(carica_storico_huawei())
+    storico[data_k] = dict(dati_giorno)
+    st.session_state["storico_huawei_mem"] = storico
+    return storico
+
+
+def get_huawei_per_data(data_str):
+    oggi_it = get_now_italia().date().isoformat()
+    if data_str == oggi_it:
+        return carica_dati_huawei()
+    storico = carica_storico_huawei()
+    voce = storico.get(data_str) if isinstance(storico, dict) else None
+    if not isinstance(voce, dict):
+        return None
+    cal_raw = to_int_sicuro(voce.get("calorie_huawei"), None)
+    stress_raw = to_int_sicuro(voce.get("stress_huawei"), None)
+    cal = cal_raw if (cal_raw is not None and cal_raw > 0) else None
+    stress = stress_raw if (stress_raw is not None and stress_raw > 0) else None
+    vp = max(0, to_int_sicuro(voce.get("vino_pranzo"), 0))
+    vc = max(0, to_int_sicuro(voce.get("vino_cena"), 0))
+    ha_cenato = bool(voce.get("cena_effettuata", False))
+    ora_cena = normalizza_orario_cena_registrata(voce.get("ora_cena")) if ha_cenato else None
+    return {
+        "data": data_str,
+        "calorie_huawei": cal,
+        "stress_huawei": stress,
+        "aggiornato_alle_huawei": voce.get("aggiornato_alle_huawei"),
+        "vino_pranzo": vp,
+        "vino_cena": vc,
+        "cena_effettuata": ha_cenato,
+        "ora_cena": ora_cena,
+        "aggiornato_alle": voce.get("aggiornato_alle")
+    }
+
+
+def get_ultimi_7_giorni_huawei():
+    oggi = get_now_italia().date()
+    out = []
+    for i in range(7):
+        g_str = (oggi - timedelta(days=i)).isoformat()
+        voce = get_huawei_per_data(g_str)
+        if isinstance(voce, dict) and (
+            voce.get("calorie_huawei") is not None
+            or voce.get("stress_huawei") is not None
+            or to_int_sicuro(voce.get("vino_pranzo"), 0) > 0
+            or to_int_sicuro(voce.get("vino_cena"), 0) > 0
+            or voce.get("cena_effettuata")
+        ):
+            out.append(voce)
+    return out
+
+
+def carica_storico_stress_peso():
+    if isinstance(st.session_state.get("storico_stress_peso_mem"), dict):
+        return st.session_state["storico_stress_peso_mem"]
+    dati_gist = carica_stato_remoto_gist()
+    if isinstance(dati_gist, dict) and isinstance(dati_gist.get("storico_stress_peso"), dict):
+        st.session_state["storico_stress_peso_mem"] = dati_gist["storico_stress_peso"]
+        return dati_gist["storico_stress_peso"]
+    st.session_state["storico_stress_peso_mem"] = {}
+    return {}
+
+
+def registra_contesto_serale_stress_peso(data_giorno_str, peso_previsto_domani=None):
+    storico = dict(carica_storico_stress_peso())
+    esistente = dict(storico.get(data_giorno_str) or {})
+
+    s_oggi = st.session_state.get("salute_oggi") if isinstance(st.session_state.get("salute_oggi"), dict) else {}
+    hw_oggi = get_huawei_per_data(data_giorno_str) or {}
+    q_stress = calcola_quadro_stress_cronologico(s_oggi, hw_oggi)
+    stress_eff = q_stress.get("valore_effettivo_con_carico")
+    if not isinstance(stress_eff, int):
+        stress_eff = q_stress.get("valore_giornaliero")
+
+    passi_tot = to_int_sicuro(s_oggi.get("passi_totali"), None)
+    cal_gm = to_int_sicuro(s_oggi.get("calorie_attive"), 0)
+    hw_att = huawei_ha_dati_attivi(hw_oggi)
+    cal_hw = to_int_sicuro(hw_oggi.get("calorie_huawei"), 0) if hw_att else 0
+    cal_eff, _, _, _ = calcola_calorie_effettive_giorno(cal_gm, cal_hw, hw_att)
+    vp = max(0, to_int_sicuro(hw_oggi.get("vino_pranzo"), 0))
+    vc = max(0, to_int_sicuro(hw_oggi.get("vino_cena"), 0))
+    deficit_val = carica_deficit()
+
+    misure = carica_misure()
+    m_giorno = next((m for m in misure if isinstance(m, dict) and m.get("data") == data_giorno_str), None)
+    peso_giorno = to_float_sicuro((m_giorno or {}).get("peso_kg"), None)
+
+    esistente["data_giorno"] = data_giorno_str
+    esistente["peso_mattina_giorno_kg"] = peso_giorno if peso_giorno is not None else esistente.get("peso_mattina_giorno_kg")
+    if stress_eff is not None:
+        esistente["stress_effettivo"] = int(stress_eff)
+    if q_stress.get("valore_giornaliero") is not None:
+        esistente["stress_base"] = int(q_stress["valore_giornaliero"])
+    if passi_tot is not None:
+        esistente["passi_totali"] = int(passi_tot)
+    esistente["calorie_caricate_kcal"] = int(cal_eff)
+    esistente["deficit_kcal"] = int(deficit_val)
+    esistente["vino_bicchieri"] = int(vp + vc)
+    if peso_previsto_domani is not None:
+        esistente["peso_previsto_domani_kg"] = round(float(peso_previsto_domani), 2)
+    esistente["aggiornato_alle"] = format_timestamp_italia()
+
+    storico[data_giorno_str] = esistente
+    st.session_state["storico_stress_peso_mem"] = storico
+    salva_stato_remoto_gist({"storico_stress_peso": storico})
+    return esistente
+
+
+def aggiorna_apprendimento_con_peso_reale(data_peso_str, peso_reale_kg, misure_lista=None):
+    if peso_reale_kg is None:
+        return None
+    storico = dict(carica_storico_stress_peso())
+    prev_map = carica_previsioni_peso()
+    misure = misure_lista if isinstance(misure_lista, list) else carica_misure()
+
+    data_dt = datetime.fromisoformat(data_peso_str).date()
+    ieri_str = (data_dt - timedelta(days=1)).isoformat()
+
+    voce_ieri = dict(storico.get(ieri_str) or {})
+    prev_per_oggi = prev_map.get(data_peso_str) if isinstance(prev_map, dict) else None
+    peso_prev = to_float_sicuro(
+        voce_ieri.get("peso_previsto_domani_kg") or (prev_per_oggi or {}).get("peso_previsto_kg"),
+        None
+    )
+
+    m_ieri = next((m for m in misure if isinstance(m, dict) and m.get("data") == ieri_str), None)
+    peso_ieri = to_float_sicuro(voce_ieri.get("peso_mattina_giorno_kg") or (m_ieri or {}).get("peso_kg"), None)
+
+    ha_dati_ieri = bool(voce_ieri) or (peso_prev is not None) or (peso_ieri is not None)
+    if not ha_dati_ieri:
+        return None
+
+    voce_ieri["data_giorno"] = ieri_str
+    voce_ieri["data_verifica_mattina"] = data_peso_str
+    voce_ieri["peso_reale_mattina_dopo_kg"] = round(float(peso_reale_kg), 2)
+    if peso_prev is not None:
+        voce_ieri["peso_previsto_domani_kg"] = round(float(peso_prev), 2)
+        voce_ieri["scarto_reale_meno_previsto_kg"] = round(float(peso_reale_kg) - float(peso_prev), 2)
+    if peso_ieri is not None:
+        voce_ieri["peso_mattina_giorno_kg"] = round(float(peso_ieri), 2)
+        voce_ieri["variazione_reale_24h_kg"] = round(float(peso_reale_kg) - float(peso_ieri), 2)
+    voce_ieri["verificato_alle"] = format_timestamp_italia()
+
+    storico[ieri_str] = voce_ieri
+    st.session_state["storico_stress_peso_mem"] = storico
+    salva_stato_remoto_gist({"storico_stress_peso": storico})
+    return voce_ieri
+
+
+def calcola_modello_apprendimento_stress_peso():
+    storico = carica_storico_stress_peso()
+    if not isinstance(storico, dict) or not storico:
+        return {
+            "campioni_verificati": 0,
+            "stato": "In fase di raccolta dati (chiudi la giornata la sera e salva il peso al mattino per addestrare la previsione).",
+            "fattore_correzione_stress_alto_kg": 0.0
+        }
+
+    verificati = []
+    for k in sorted(storico.keys()):
+        v = storico[k]
+        if not isinstance(v, dict):
+            continue
+        scarto = to_float_sicuro(v.get("scarto_reale_meno_previsto_kg"), None)
+        var_24h = to_float_sicuro(v.get("variazione_reale_24h_kg"), None)
+        stress = to_int_sicuro(v.get("stress_effettivo"), None)
+        if stress is not None and (scarto is not None or var_24h is not None):
+            verificati.append(v)
+
+    if not verificati:
+        return {
+            "campioni_verificati": 0,
+            "stato": "Nessuna coppia completa sera-mattina ancora verificata.",
+            "fattore_correzione_stress_alto_kg": 0.0
+        }
+
+    scarti_stress_alto = [
+        to_float_sicuro(v.get("scarto_reale_meno_previsto_kg"), None)
+        for v in verificati
+        if to_int_sicuro(v.get("stress_effettivo"), 0) >= SOGLIA_STRESS_GM_ATTENZIONE
+        and to_float_sicuro(v.get("scarto_reale_meno_previsto_kg"), None) is not None
+    ]
+    scarti_stress_normale = [
+        to_float_sicuro(v.get("scarto_reale_meno_previsto_kg"), None)
+        for v in verificati
+        if to_int_sicuro(v.get("stress_effettivo"), 0) < SOGLIA_STRESS_GM_ATTENZIONE
+        and to_float_sicuro(v.get("scarto_reale_meno_previsto_kg"), None) is not None
+    ]
+
+    var24_passi_alti = [
+        to_float_sicuro(v.get("variazione_reale_24h_kg"), None)
+        for v in verificati
+        if to_int_sicuro(v.get("passi_totali"), 0) >= 8000
+        and to_float_sicuro(v.get("variazione_reale_24h_kg"), None) is not None
+    ]
+    var24_passi_bassi = [
+        to_float_sicuro(v.get("variazione_reale_24h_kg"), None)
+        for v in verificati
+        if 0 < to_int_sicuro(v.get("passi_totali"), 0) < 5000
+        and to_float_sicuro(v.get("variazione_reale_24h_kg"), None) is not None
+    ]
+
+    media_scarto_alto = round(sum(scarti_stress_alto) / len(scarti_stress_alto), 2) if scarti_stress_alto else None
+    media_scarto_norm = round(sum(scarti_stress_normale) / len(scarti_stress_normale), 2) if scarti_stress_normale else None
+    media_var_passi_alti = round(sum(var24_passi_alti) / len(var24_passi_alti), 2) if var24_passi_alti else None
+    media_var_passi_bassi = round(sum(var24_passi_bassi) / len(var24_passi_bassi), 2) if var24_passi_bassi else None
+
+    correzione_suggerita = media_scarto_alto if media_scarto_alto is not None else 0.0
+    if correzione_suggerita > 0.60:
+        correzione_suggerita = 0.60
+    elif correzione_suggerita < -0.60:
+        correzione_suggerita = -0.60
+
+    sintesi_parti = [f"Analizzati {len(verificati)} giorni verificati."]
+    if media_scarto_alto is not None:
+        sintesi_parti.append(
+            f"Con stress alto (>= {SOGLIA_STRESS_GM_ATTENZIONE}) lo scarto medio rispetto alla previsione e {media_scarto_alto:+.2f} kg (correzione consigliata: {correzione_suggerita:+.2f} kg)."
+        )
+    if media_scarto_norm is not None:
+        sintesi_parti.append(
+            f"Con stress normale (< {SOGLIA_STRESS_GM_ATTENZIONE}) lo scarto medio e {media_scarto_norm:+.2f} kg."
+        )
+    if media_var_passi_alti is not None:
+        sintesi_parti.append(f"Nei giorni con >= 8.000 passi la variazione peso media a 24h e {media_var_passi_alti:+.2f} kg.")
+    if media_var_passi_bassi is not None:
+        sintesi_parti.append(f"Nei giorni con < 5.000 passi la variazione peso media a 24h e {media_var_passi_bassi:+.2f} kg.")
+
+    return {
+        "campioni_verificati": len(verificati),
+        "campioni_stress_alto": len(scarti_stress_alto),
+        "scarto_medio_stress_alto_kg": media_scarto_alto,
+        "campioni_stress_normale": len(scarti_stress_normale),
+        "scarto_medio_stress_normale_kg": media_scarto_norm,
+        "variazione_media_24h_passi_alti_kg": media_var_passi_alti,
+        "variazione_media_24h_passi_bassi_kg": media_var_passi_bassi,
+        "fattore_correzione_stress_alto_kg": correzione_suggerita,
+        "sintesi_apprendimento": " ".join(sintesi_parti),
+        "storico_recente_stress_peso": verificati[-7:]
+    }
+
+
 sincronizza_tutto_da_gist_all_avvio()
 
 now_header = get_now_italia()
@@ -1293,6 +1561,8 @@ def salva_previsione_peso_per_domani(testo_analisi):
             if val and 45.0 <= val <= 140.0:
                 peso_prev = round(val, 2)
                 break
+
+    registra_contesto_serale_stress_peso(oggi_str, peso_previsto_domani=peso_prev)
 
     if peso_prev is None:
         return None
@@ -1470,7 +1740,12 @@ def _scrivi_dati_huawei(dati):
             json.dump(dati, f, indent=2, ensure_ascii=False)
     except Exception:
         pass
-    salva_stato_remoto_gist({"huawei": dati})
+    storico_hw = archivia_huawei_nel_giorno(dati)
+    patch = {"huawei": dati}
+    if isinstance(storico_hw, dict):
+        patch["storico_huawei"] = storico_hw
+    salva_stato_remoto_gist(patch)
+    st.session_state.pop("cache_ieri_key", None)
     return dati
 
 
@@ -1589,6 +1864,8 @@ def applica_dati_huawei_a_pacchetto(dati_dict, huawei_dati):
     dati_dict["huawei_inserito_oggi"] = hw_attivo
     dati_dict["fonte_salute_attiva"] = "Media Garmin + Huawei" if (hw_attivo and cal_garmin > 0) else ("Huawei" if hw_attivo else "Garmin Connect")
     dati_dict["dati_huawei_manuali"] = huawei_dati if hw_attivo else {"data": huawei_dati.get("data"), "vino_pranzo": vp, "vino_cena": vc, "cena_effettuata": cena_eff, "ora_cena": ora_cena}
+    dati_dict["storico_huawei_ultimi_7_giorni"] = get_ultimi_7_giorni_huawei()
+    dati_dict["apprendimento_stress_peso"] = calcola_modello_apprendimento_stress_peso()
     dati_dict["allerta_recupero_garmin"] = valuta_allerta_recupero_garmin(salute)
 
     if hw_attivo and calorie_hw and int(calorie_hw) > 0:
@@ -1708,6 +1985,7 @@ def costruisci_json_base_minimo():
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata"),
         "peso_comunicato_stamattina_kg": peso_mattina,
         "confronto_peso_ieri_e_previsione": costruisci_confronto_peso_ieri_e_previsione(misure, oggi_str),
+        "apprendimento_stress_peso": calcola_modello_apprendimento_stress_peso(),
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
         "data_odierna": oggi_str,
         "ora_attuale_italia": ora_str,
@@ -1740,6 +2018,7 @@ def sincronizza_json_locale_veloce():
         dati_dict["orario_chiusura_vado_a_letto"] = st.session_state.get("ora_chiusura_giornata")
         dati_dict["peso_comunicato_stamattina_kg"] = misure[0].get("peso_kg") if misure else "N/D"
         dati_dict["confronto_peso_ieri_e_previsione"] = costruisci_confronto_peso_ieri_e_previsione(misure, oggi_str)
+        dati_dict["apprendimento_stress_peso"] = calcola_modello_apprendimento_stress_peso()
         dati_dict["misure_corporee_attuali"] = misure[0] if misure else "Nessuna misura registrata"
         dati_dict["storico_peso_e_misure_corporee"] = misure[:15]
         dati_dict = applica_dati_huawei_a_pacchetto(dati_dict, carica_dati_huawei())
@@ -1793,6 +2072,7 @@ def sincronizza_pesate_da_garmin(client=None, giorni=7):
 
         storico = list(carica_misure())
         aggiornato = False
+        nuovi_pesi_da_verificare = []
         for item in voci:
             if not isinstance(item, dict):
                 continue
@@ -1825,9 +2105,11 @@ def sincronizza_pesate_da_garmin(client=None, giorni=7):
                         "fonte_peso": "Garmin Connect"
                     })
                     aggiornato = True
+                    nuovi_pesi_da_verificare.append((data_iso, peso_round))
                 elif esistente.get("peso_kg") is None:
                     esistente["peso_kg"] = peso_round
                     aggiornato = True
+                    nuovi_pesi_da_verificare.append((data_iso, peso_round))
 
         if aggiornato:
             storico.sort(key=lambda x: x.get("data", ""), reverse=True)
@@ -1838,6 +2120,8 @@ def sincronizza_pesate_da_garmin(client=None, giorni=7):
             except Exception:
                 pass
             salva_stato_remoto_gist({"misure": storico})
+            for d_iso, p_val in sorted(nuovi_pesi_da_verificare):
+                aggiorna_apprendimento_con_peso_reale(d_iso, p_val, storico)
         return aggiornato
     except Exception:
         return False
@@ -1941,6 +2225,7 @@ def salva_registrazione_corporea(
     except Exception:
         pass
     salva_stato_remoto_gist({"misure": storico})
+    aggiorna_apprendimento_con_peso_reale(oggi_it, round(float(peso), 2), storico)
 
     if invia_garmin:
         bf_da_inviare = massa_grassa if massa_grassa is not None else None
@@ -2057,13 +2342,16 @@ def get_last_7_days_steps(client):
         try:
             s = client.get_user_summary(giorno)
             stress_gm, min_gm = estrai_stress_e_minuti_garmin(s)
+            hw_g = get_huawei_per_data(giorno) or {}
             storico.append({
                 "data": giorno,
                 "passi": to_int_sicuro(s.get("totalSteps"), 0),
                 "calorie_attive": to_int_sicuro(s.get("activeKilocalories"), 0),
                 "calorie_totali": to_int_sicuro(s.get("totalKilocalories"), 0),
+                "calorie_huawei": hw_g.get("calorie_huawei"),
                 "fc_riposo": s.get("restingHeartRate") if s.get("restingHeartRate") is not None else "N/D",
                 "stress_garmin": stress_gm,
+                "stress_huawei": hw_g.get("stress_huawei"),
                 "stress_minuti": min_gm
             })
         except Exception:
@@ -2166,11 +2454,29 @@ def get_yesterday_context(client, recent_runs=None, data_riferimento_str=None):
                 break
     misure = carica_misure()
     peso_ieri_obj = next((m for m in misure if isinstance(m, dict) and m.get("data") == ieri_str), None)
+    salute_gm_ieri = get_daily_wellness(client, ieri_str)
+    hw_ieri = get_huawei_per_data(ieri_str)
+
+    cal_gm_ieri = to_int_sicuro(salute_gm_ieri.get("calorie_attive"), 0)
+    cal_hw_ieri = to_int_sicuro((hw_ieri or {}).get("calorie_huawei"), 0)
+    cal_eff_ieri, mod_cal_ieri, _, _ = calcola_calorie_effettive_giorno(
+        cal_gm_ieri, cal_hw_ieri, bool(cal_hw_ieri > 0)
+    )
+
+    stress_gm_ieri = to_int_sicuro(salute_gm_ieri.get("stress_garmin_valore"), None)
+    stress_hw_ieri = to_int_sicuro((hw_ieri or {}).get("stress_huawei"), None)
+    stress_eff_ieri, mod_stress_ieri = calcola_media_o_singolo(stress_gm_ieri, stress_hw_ieri)
+
     risultato = {
         "data_ieri": ieri_str,
         "peso_ieri_kg": (peso_ieri_obj or {}).get("peso_kg"),
         "misure_ieri": peso_ieri_obj,
-        "salute_passi_stress_ieri": get_daily_wellness(client, ieri_str),
+        "salute_passi_stress_ieri": salute_gm_ieri,
+        "dati_huawei_ieri": hw_ieri if hw_ieri else "Nessun dato Huawei salvato ieri",
+        "calorie_effettive_ieri_kcal": cal_eff_ieri,
+        "modalita_calorie_ieri": mod_cal_ieri,
+        "stress_effettivo_ieri": stress_eff_ieri if stress_eff_ieri > 0 else "N/D",
+        "modalita_stress_ieri": mod_stress_ieri,
         "corsa_effettuata_ieri": corsa_ieri
     }
     st.session_state["cache_ieri_key"] = cache_key
@@ -2263,6 +2569,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata") if (is_oggi and giornata_conclusa) else None,
         "peso_comunicato_stamattina_kg": peso_mattina,
         "confronto_peso_ieri_e_previsione": costruisci_confronto_peso_ieri_e_previsione(misure, oggi_str),
+        "apprendimento_stress_peso": calcola_modello_apprendimento_stress_peso(),
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
         "data_odierna": oggi_str,
         "data_attivita_analizzata": data_corsa,
@@ -2331,6 +2638,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata") if giornata_conclusa else None,
         "peso_comunicato_stamattina_kg": peso_mattina,
         "confronto_peso_ieri_e_previsione": costruisci_confronto_peso_ieri_e_previsione(misure, oggi_str),
+        "apprendimento_stress_peso": calcola_modello_apprendimento_stress_peso(),
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
         "data_odierna": oggi_str,
         "ora_attuale_italia": ora_str,
@@ -2527,7 +2835,7 @@ def analyze_complete_day(dati_json):
     else:
         regola_fonti = (
             "REGOLA FONTI GARMIN E HUAWEI: Oggi NON sono stati inseriti dati Huawei ('huawei_inserito_oggi' = False). "
-            "Usa SOLO i dati Garmin e NON menzionare Huawei."
+            "Usa SOLO i dati Garmin per oggi e NON menzionare Huawei per la giornata odierna (puoi leggerlo solo nello storico di ieri se presente)."
         )
 
     regole_comportamento = (
@@ -2536,6 +2844,8 @@ def analyze_complete_day(dati_json):
         "Usa un linguaggio semplice e concreto, evitando termini medici o tecnici.\n"
         f"{regola_vino_orario}\n"
         f"{regola_fonti}\n"
+        "REGOLA APPRENDIMENTO AUTOMATICO STRESS E PASSI: Controlla sempre 'apprendimento_stress_peso'. "
+        "Se ci sono campioni verificati ('campioni_verificati' > 0), applica la correzione appresa ('fattore_correzione_stress_alto_kg') quando stimi il peso di domattina e spiega come lo stress e i passi del giorno precedente hanno influenzato il peso reale del mattino.\n"
         "REGOLA CARICO E MOVIMENTO: Controlla 'allerta_recupero_garmin'. Se 'attiva' e True o se la Body Battery Garmin e bassa / lo stress Garmin alto, invitalo subito a ridurre l'intensita di corsa e favorire il recupero.\n"
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal', 'differenza_caricate_meno_deficit_kcal' e 'saldo_rispetto_1600_kcal'.\n"
@@ -2553,7 +2863,7 @@ def analyze_complete_day(dati_json):
             "Imposta 'consiglio_post_corsa' su 'NESSUNO'.\n"
             "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
             "1. **Resoconto Totale, Calorie e Obiettivo 1600 Kcal:**\n"
-            "2. **Previsione Peso di Domattina (In Kg Esatti, Distanza da 75,00 kg e Ritenzione Girovita):**\n"
+            "2. **Previsione Peso di Domattina (In Kg Esatti Calibrata su Stress/Passi, Distanza da 75,00 kg e Ritenzione Girovita):**\n"
             "3. **Recupero Notturno, Stress e Stato Cena / Chiusura a Letto:**\n"
             "4. **Piano per Domani (Corsa o Riposo e Movimento Leggero):**"
         )
@@ -2812,6 +3122,7 @@ def avvia_app():
         braccio_reale = to_float_sicuro(ultima_misura.get("braccio_cm"), None)
         bf_stima_att = calcola_massa_grassa(peso_default, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
         confronto_peso = costruisci_confronto_peso_ieri_e_previsione(storico_misure, get_now_italia().date().isoformat())
+        modello_stress_peso = calcola_modello_apprendimento_stress_peso()
 
         dist_75 = confronto_peso.get("distanza_da_obiettivo_75_kg")
         dist_75_txt = f"{dist_75:+.2f} kg da 75" if dist_75 is not None else "Target 75 kg"
@@ -2890,11 +3201,18 @@ def avvia_app():
             parti_confronto.append(f"Addome: {confronto_peso['variazione_addome_cm']:+.2f} cm")
         if confronto_peso.get("peso_previsto_ieri_sera_kg") is not None:
             parti_confronto.append(confronto_peso["esito_previsione_ieri_sera"])
+        if modello_stress_peso.get("campioni_verificati", 0) > 0:
+            parti_confronto.append(f"Apprendimento stress-peso: {modello_stress_peso['campioni_verificati']} gg verificati")
         if parti_confronto:
             st.caption(" • ".join(parti_confronto))
 
-        with st.expander("Storico, grafico e backup misure", expanded=False):
+        with st.expander("Storico, grafico, apprendimento stress-peso e backup misure", expanded=False):
             st.caption("Stima massa grassa indicativa basata su BMI, età (49 anni) e sesso (166 cm).")
+            if modello_stress_peso.get("campioni_verificati", 0) > 0:
+                st.info(modello_stress_peso.get("sintesi_apprendimento", ""))
+                if modello_stress_peso.get("storico_recente_stress_peso"):
+                    st.markdown("**Ultime verifiche sera → mattino:**")
+                    st.dataframe(modello_stress_peso["storico_recente_stress_peso"], use_container_width=True)
             if storico_misure:
                 if len(storico_misure) >= 2:
                     dati_peso = {
