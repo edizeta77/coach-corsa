@@ -6,6 +6,8 @@ import re
 import traceback
 from datetime import datetime, timedelta, time as dt_time
 from zoneinfo import ZoneInfo
+import urllib.request
+import urllib.error
 import streamlit as st
 from garminconnect import Garmin
 from google import genai
@@ -326,6 +328,10 @@ except Exception as e:
     st.error(f"Manca una chiave nei Secrets di Streamlit Cloud: {e}")
     st.stop()
 
+GIST_ID = str(st.secrets.get("GIST_ID", "") or "").strip()
+GITHUB_TOKEN = str(st.secrets.get("GITHUB_TOKEN", "") or "").strip()
+GIST_FILENAME = "diario_atletico_stato.json"
+
 SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
 HUAWEI_FILE = "huawei_manuale.json"
@@ -353,6 +359,7 @@ PROFILO_UTENTE = """
 - Regola calcolo stress: Per Huawei l'app calcola gia la media aggiornata, quindi per i valori Huawei si usa sempre l'ultimo valore inviato oggi ('stress_huawei_ultimo'); se ci sono anche rilevazioni Garmin, il valore giornaliero base considera l'ultimo dato Huawei per Huawei e i valori comunicati oggi.
 - Regola Huawei sui passi/calorie: L'atleta ha preferito inserire le calorie consumate per Huawei; quando sono presenti calorie consumate (Huawei o Garmin), NON devi mai ricordargli o rimproverargli che non ha fatto passi.
 - Regola alimentare assoluta: Tetto massimo 1600 kcal giornaliere; non mangia carne bianca (pollo, tacchino, coniglio); abitualmente beve vino e a volte mangia taralli a cena, da scalare sempre dal budget calorico giornaliero.
+- Regola confronto peso con ieri e previsione: Confronta sempre il peso reale di oggi con il peso di ieri e con l'eventuale previsione fatta ieri sera ('confronto_peso_ieri_e_previsione'), indicando con chiarezza se la previsione era stata indovinata o qual e stato lo scarto esatto.
 """
 
 
@@ -398,6 +405,129 @@ def parse_timestamp_sicuro(ts_str):
         except Exception:
             continue
     return None
+
+
+# --- PERSISTENZA REMOTA SU GITHUB GIST ---
+def gist_abilitato():
+    return bool(GIST_ID and GITHUB_TOKEN)
+
+
+def carica_stato_remoto_gist():
+    if not gist_abilitato():
+        return None
+    if st.session_state.get("_gist_caricato_in_sessione"):
+        return st.session_state.get("_gist_cache_dati")
+    url = f"https://api.github.com/gists/{GIST_ID}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "DiarioAtleticoStreamlit"
+        },
+        method="GET"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+            files = payload.get("files") or {}
+            file_obj = files.get(GIST_FILENAME)
+            if not file_obj and files:
+                file_obj = next(iter(files.values()))
+            contenuto = (file_obj or {}).get("content") or "{}"
+            dati = json.loads(contenuto)
+            if not isinstance(dati, dict):
+                dati = {}
+            st.session_state["_gist_caricato_in_sessione"] = True
+            st.session_state["_gist_cache_dati"] = dati
+            st.session_state["gist_stato_msg"] = "Sincronizzato con GitHub Gist"
+            return dati
+    except Exception as e:
+        st.session_state["_gist_caricato_in_sessione"] = True
+        st.session_state["gist_stato_msg"] = f"Avviso Gist: {e}"
+        return st.session_state.get("_gist_cache_dati")
+
+
+def salva_stato_remoto_gist(patch_dict):
+    base = st.session_state.get("_gist_cache_dati")
+    if not isinstance(base, dict):
+        base = {}
+    aggiornato = dict(base)
+    aggiornato.update(patch_dict)
+    aggiornato["ultimo_aggiornamento_gist"] = format_timestamp_italia()
+    st.session_state["_gist_cache_dati"] = aggiornato
+
+    if not gist_abilitato():
+        return False
+
+    url = f"https://api.github.com/gists/{GIST_ID}"
+    body = json.dumps({
+        "files": {
+            GIST_FILENAME: {
+                "content": json.dumps(aggiornato, indent=2, ensure_ascii=False)
+            }
+        }
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Authorization": f"Bearer {GITHUB_TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "DiarioAtleticoStreamlit"
+        },
+        method="PATCH"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            resp.read()
+        st.session_state["gist_stato_msg"] = f"Salvato su Gist alle {get_now_italia().strftime('%H:%M')}"
+        return True
+    except Exception as e:
+        st.session_state["gist_stato_msg"] = f"Errore salvataggio Gist: {e}"
+        return False
+
+
+def sincronizza_tutto_da_gist_all_avvio():
+    if st.session_state.get("_init_gist_fatto"):
+        return
+    st.session_state["_init_gist_fatto"] = True
+    dati = carica_stato_remoto_gist()
+    if not isinstance(dati, dict) or not dati:
+        return
+
+    if isinstance(dati.get("misure"), list) and dati["misure"]:
+        st.session_state["storico_misure_mem"] = dati["misure"]
+        try:
+            with open(MISURE_FILE, "w", encoding="utf-8") as f:
+                json.dump(dati["misure"], f, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+
+    if isinstance(dati.get("previsioni_peso"), dict):
+        st.session_state["previsioni_peso_mem"] = dati["previsioni_peso"]
+
+    if dati.get("deficit_kcal") is not None:
+        val_def = max(0, to_int_sicuro(dati.get("deficit_kcal"), DEFICIT_DEFAULT_KCAL))
+        st.session_state["deficit_mem"] = val_def
+        try:
+            with open(DEFICIT_FILE, "w", encoding="utf-8") as f:
+                json.dump({"deficit_kcal": val_def}, f, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+
+    oggi_it = get_now_italia().date().isoformat()
+    if isinstance(dati.get("huawei"), dict) and dati["huawei"].get("data") == oggi_it:
+        st.session_state["huawei_dati_mem"] = dati["huawei"]
+        try:
+            with open(HUAWEI_FILE, "w", encoding="utf-8") as f:
+                json.dump(dati["huawei"], f, indent=2, ensure_ascii=False)
+        except Exception:
+            pass
+
+    if isinstance(dati.get("log_stress_giorno"), list):
+        st.session_state["log_stress_giorno"] = normalizza_log_stress_giorno(dati["log_stress_giorno"], oggi_it)
 
 
 def normalizza_orario_cena_registrata(ora_val):
@@ -599,6 +729,7 @@ def registra_rilevazione_stress_in_log(fonte, valore, minuti=0, timestamp_str=No
     })
     log_att.sort(key=lambda x: x.get("data_ora", ""))
     st.session_state["log_stress_giorno"] = log_att
+    salva_stato_remoto_gist({"log_stress_giorno": log_att})
     return log_att
 
 
@@ -861,6 +992,8 @@ def calcola_budget_pasti_giornaliero(deficit_kcal, calorie_aggiunte_kcal=0, calo
     }
 
 
+sincronizza_tutto_da_gist_all_avvio()
+
 now_header = get_now_italia()
 st.markdown(
     f'<div class="hero-banner">'
@@ -869,6 +1002,94 @@ st.markdown(
     f'</div>',
     unsafe_allow_html=True
 )
+
+
+def carica_previsioni_peso():
+    if isinstance(st.session_state.get("previsioni_peso_mem"), dict):
+        return st.session_state["previsioni_peso_mem"]
+    dati_gist = carica_stato_remoto_gist()
+    if isinstance(dati_gist, dict) and isinstance(dati_gist.get("previsioni_peso"), dict):
+        st.session_state["previsioni_peso_mem"] = dati_gist["previsioni_peso"]
+        return dati_gist["previsioni_peso"]
+    st.session_state["previsioni_peso_mem"] = {}
+    return {}
+
+
+def salva_previsione_peso_per_domani(testo_analisi):
+    oggi_it = get_now_italia().date()
+    domani_str = (oggi_it + timedelta(days=1)).isoformat()
+    oggi_str = oggi_it.isoformat()
+
+    # Cerca un peso in kg nella sezione previsione o nel testo dell'analisi
+    peso_prev = None
+    for m in re.finditer(r"(?:previsione|previsto|domattina|bilancia)[^\n]{0,80}?(\d{2,3}[.,]\d{1,2})\s*kg", str(testo_analisi or ""), re.IGNORECASE):
+        val = to_float_sicuro(m.group(1).replace(",", "."), None)
+        if val and 40.0 <= val <= 150.0:
+            peso_prev = round(val, 2)
+            break
+    if peso_prev is None:
+        for m in re.finditer(r"(\d{2,3}[.,]\d{1,2})\s*kg", str(testo_analisi or ""), re.IGNORECASE):
+            val = to_float_sicuro(m.group(1).replace(",", "."), None)
+            if val and 45.0 <= val <= 140.0:
+                peso_prev = round(val, 2)
+                break
+
+    if peso_prev is None:
+        return None
+
+    prev_map = dict(carica_previsioni_peso())
+    prev_map[domani_str] = {
+        "data_previsione": oggi_str,
+        "data_bersaglio": domani_str,
+        "peso_previsto_kg": peso_prev,
+        "registrato_alle": format_timestamp_italia()
+    }
+    st.session_state["previsioni_peso_mem"] = prev_map
+    salva_stato_remoto_gist({"previsioni_peso": prev_map})
+    return prev_map[domani_str]
+
+
+def costruisci_confronto_peso_ieri_e_previsione(misure_lista, data_riferimento_str=None):
+    ref_date = datetime.fromisoformat(data_riferimento_str).date() if data_riferimento_str else get_now_italia().date()
+    oggi_str = ref_date.isoformat()
+    ieri_str = (ref_date - timedelta(days=1)).isoformat()
+
+    m_oggi = next((m for m in misure_lista if isinstance(m, dict) and m.get("data") == oggi_str), None)
+    m_ieri = next((m for m in misure_lista if isinstance(m, dict) and m.get("data") == ieri_str), None)
+    if not m_ieri:
+        m_ieri = next((m for m in misure_lista if isinstance(m, dict) and str(m.get("data") or "") < oggi_str), None)
+
+    peso_oggi = to_float_sicuro((m_oggi or {}).get("peso_kg"), None)
+    peso_ieri = to_float_sicuro((m_ieri or {}).get("peso_kg"), None)
+    data_ieri_reale = (m_ieri or {}).get("data") or ieri_str
+
+    diff_vs_ieri = round(peso_oggi - peso_ieri, 2) if (peso_oggi is not None and peso_ieri is not None) else None
+
+    prev_map = carica_previsioni_peso()
+    prev_oggi = prev_map.get(oggi_str) if isinstance(prev_map, dict) else None
+    peso_previsto = to_float_sicuro((prev_oggi or {}).get("peso_previsto_kg"), None)
+
+    scarto_previsione = None
+    esito_previsione = "Nessuna previsione registrata ieri sera per oggi"
+    if peso_oggi is not None and peso_previsto is not None:
+        scarto_previsione = round(peso_oggi - peso_previsto, 2)
+        if abs(scarto_previsione) <= 0.15:
+            esito_previsione = f"Previsione indovinata (previsto {peso_previsto:.2f} kg, reale {peso_oggi:.2f} kg, scarto {scarto_previsione:+.2f} kg)"
+        else:
+            esito_previsione = f"Previsione non centrata (previsto {peso_previsto:.2f} kg, reale {peso_oggi:.2f} kg, scarto {scarto_previsione:+.2f} kg)"
+    elif peso_previsto is not None:
+        esito_previsione = f"Peso previsto per oggi: {peso_previsto:.2f} kg (peso reale di oggi non ancora salvato)"
+
+    return {
+        "data_oggi": oggi_str,
+        "peso_oggi_kg": peso_oggi,
+        "data_confronto_ieri": data_ieri_reale,
+        "peso_ieri_kg": peso_ieri,
+        "variazione_peso_vs_ieri_kg": diff_vs_ieri,
+        "peso_previsto_ieri_sera_kg": peso_previsto,
+        "scarto_reale_meno_previsto_kg": scarto_previsione,
+        "esito_previsione_ieri_sera": esito_previsione
+    }
 
 
 def carica_deficit():
@@ -896,6 +1117,7 @@ def salva_deficit(deficit_kcal):
             json.dump({"deficit_kcal": val}, f, indent=2, ensure_ascii=False)
     except Exception:
         pass
+    salva_stato_remoto_gist({"deficit_kcal": val})
     return val
 
 
@@ -955,6 +1177,7 @@ def _scrivi_dati_huawei(dati):
             json.dump(dati, f, indent=2, ensure_ascii=False)
     except Exception:
         pass
+    salva_stato_remoto_gist({"huawei": dati})
     return dati
 
 
@@ -1125,6 +1348,7 @@ def costruisci_json_base_minimo():
         "giornata_conclusa_vado_a_letto": bool(st.session_state.get("giornata_conclusa", False)),
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata"),
         "peso_comunicato_stamattina_kg": peso_mattina,
+        "confronto_peso_ieri_e_previsione": costruisci_confronto_peso_ieri_e_previsione(misure, oggi_str),
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
         "data_odierna": oggi_str,
         "ora_attuale_italia": ora_str,
@@ -1145,6 +1369,7 @@ def sincronizza_json_locale_veloce():
     try:
         dati_dict = json.loads(st.session_state["dati_json_correnti"])
         now_it = get_now_italia()
+        oggi_str = now_it.date().isoformat()
         ora_str, fascia_str = get_fascia_oraria_info(now_it)
         misure = carica_misure()
         dati_dict["ora_attuale_italia"] = ora_str
@@ -1152,6 +1377,7 @@ def sincronizza_json_locale_veloce():
         dati_dict["giornata_conclusa_vado_a_letto"] = bool(st.session_state.get("giornata_conclusa", False))
         dati_dict["orario_chiusura_vado_a_letto"] = st.session_state.get("ora_chiusura_giornata")
         dati_dict["peso_comunicato_stamattina_kg"] = misure[0].get("peso_kg") if misure else "N/D"
+        dati_dict["confronto_peso_ieri_e_previsione"] = costruisci_confronto_peso_ieri_e_previsione(misure, oggi_str)
         dati_dict["misure_corporee_attuali"] = misure[0] if misure else "Nessuna misura registrata"
         dati_dict["storico_peso_e_misure_corporee"] = misure[:15]
         dati_dict = applica_dati_huawei_a_pacchetto(dati_dict, carica_dati_huawei())
@@ -1185,6 +1411,75 @@ def get_garmin_client():
     except Exception:
         pass
     return client
+
+
+def sincronizza_pesate_da_garmin(client=None, giorni=7):
+    """Recupera le pesate recenti da Garmin Connect e le unisce allo storico misure."""
+    try:
+        g = client or get_garmin_client()
+        oggi = get_now_italia().date()
+        inizio = (oggi - timedelta(days=max(1, giorni))).isoformat()
+        fine = oggi.isoformat()
+        raw = g.get_weigh_ins(inizio, fine)
+        if not isinstance(raw, dict):
+            return False
+
+        voci = []
+        for key in ("dailyWeightSummaries", "dateWeightList", "weighIns"):
+            lst = raw.get(key)
+            if isinstance(lst, list):
+                voci.extend(lst)
+
+        storico = list(carica_misure())
+        aggiornato = False
+        for item in voci:
+            if not isinstance(item, dict):
+                continue
+            data_iso = str(item.get("calendarDate") or item.get("date") or "")[:10]
+            if not data_iso:
+                ts_ms = item.get("timestampGMT") or item.get("dateTimestamp")
+                if ts_ms:
+                    try:
+                        dt_p = datetime.fromtimestamp(float(ts_ms) / 1000.0, tz=TZ_ITALIA)
+                        data_iso = dt_p.date().isoformat()
+                    except Exception:
+                        pass
+            peso_g = to_float_sicuro(item.get("weight"), None)
+            if peso_g is not None and peso_g > 300:
+                peso_g = peso_g / 1000.0
+            if data_iso and peso_g and 40.0 <= peso_g <= 180.0:
+                peso_round = round(peso_g, 2)
+                esistente = next((m for m in storico if isinstance(m, dict) and m.get("data") == data_iso), None)
+                if not esistente:
+                    storico.append({
+                        "data": data_iso,
+                        "peso_kg": peso_round,
+                        "addome_cm": None,
+                        "vita_cm": None,
+                        "collo_cm": None,
+                        "coscia_cm": None,
+                        "braccio_cm": None,
+                        "massa_grassa_stima_perc": calcola_massa_grassa(peso_round),
+                        "data_rilevazione_cm": None,
+                        "fonte_peso": "Garmin Connect"
+                    })
+                    aggiornato = True
+                elif esistente.get("peso_kg") is None:
+                    esistente["peso_kg"] = peso_round
+                    aggiornato = True
+
+        if aggiornato:
+            storico.sort(key=lambda x: x.get("data", ""), reverse=True)
+            st.session_state["storico_misure_mem"] = storico
+            try:
+                with open(MISURE_FILE, "w", encoding="utf-8") as f:
+                    json.dump(storico, f, indent=2, ensure_ascii=False)
+            except Exception:
+                pass
+            salva_stato_remoto_gist({"misure": storico})
+        return aggiornato
+    except Exception:
+        return False
 
 
 def invia_peso_a_garmin(peso_kg, massa_grassa_perc=None):
@@ -1284,6 +1579,7 @@ def salva_registrazione_corporea(
             json.dump(storico, f, indent=2, ensure_ascii=False)
     except Exception:
         pass
+    salva_stato_remoto_gist({"misure": storico})
 
     if invia_garmin:
         bf_da_inviare = massa_grassa if massa_grassa is not None else None
@@ -1486,8 +1782,12 @@ def get_yesterday_context(client, recent_runs=None, data_riferimento_str=None):
             if (r.get('startTimeLocal') or '').startswith(ieri_str):
                 corsa_ieri = estrai_riepilogo_corsa_singola(r)
                 break
+    misure = carica_misure()
+    peso_ieri_obj = next((m for m in misure if isinstance(m, dict) and m.get("data") == ieri_str), None)
     risultato = {
         "data_ieri": ieri_str,
+        "peso_ieri_kg": (peso_ieri_obj or {}).get("peso_kg"),
+        "misure_ieri": peso_ieri_obj,
         "salute_passi_stress_ieri": get_daily_wellness(client, ieri_str),
         "corsa_effettuata_ieri": corsa_ieri
     }
@@ -1571,6 +1871,7 @@ def get_clean_run_data(client, run_summary, all_runs, salute_override=None, gior
         "giornata_conclusa_vado_a_letto": giornata_conclusa if is_oggi else False,
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata") if (is_oggi and giornata_conclusa) else None,
         "peso_comunicato_stamattina_kg": peso_mattina,
+        "confronto_peso_ieri_e_previsione": costruisci_confronto_peso_ieri_e_previsione(misure, oggi_str),
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
         "data_odierna": oggi_str,
         "data_attivita_analizzata": data_corsa,
@@ -1632,6 +1933,7 @@ def build_today_smart_json(client, salute_oggi, passi_7gg, ultime_corse, giornat
         "giornata_conclusa_vado_a_letto": giornata_conclusa,
         "orario_chiusura_vado_a_letto": st.session_state.get("ora_chiusura_giornata") if giornata_conclusa else None,
         "peso_comunicato_stamattina_kg": peso_mattina,
+        "confronto_peso_ieri_e_previsione": costruisci_confronto_peso_ieri_e_previsione(misure, oggi_str),
         "misure_corporee_attuali": misure[0] if misure else "Nessuna misura registrata",
         "data_odierna": oggi_str,
         "ora_attuale_italia": ora_str,
@@ -1811,7 +2113,7 @@ def analyze_complete_day(dati_json):
         f"{regola_passi}\n"
         "REGOLA CONTATORE CALORIE E DEFICIT: Usa sempre 'contatore_calorie': 'calorie_caricate_totali_kcal' (Huawei + Garmin), 'kcal_vino_scalate' (100 kcal per bicchiere pranzo+cena), 'differenza_caricate_meno_deficit_kcal' e 'saldo_rispetto_1600_kcal'. Indica chiaramente se ha raggiunto/superato l'obiettivo o quante calorie restano.\n"
         "REGOLA ALIMENTARE: Vietata la carne bianca (pollo, tacchino, coniglio). Se consigli cosa mangiare tra le 8:00 e le 14:00 o tra le 17:00 e le 20:00, scala sempre i bicchieri di vino gia dichiarati a pranzo/cena e gli eventuali taralli a cena senza sforare le 1600 kcal.\n"
-        "PESO E MISURE CORPOREE: Controlla sempre 'peso_comunicato_stamattina_kg', 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee' (trend settimanale). Se un valore non e presente, non inventarlo.\n"
+        "PESO, CONFRONTO CON IERI, PREVISIONE E MISURE: Controlla sempre 'peso_comunicato_stamattina_kg', 'confronto_peso_ieri_e_previsione' (peso di ieri, variazione rispetto a ieri, eventuale previsione fatta ieri sera e se e stata indovinata o qual e lo scarto), 'misure_corporee_attuali' e 'storico_peso_e_misure_corporee'. Se un dato manca, dillo chiaramente senza inventarlo.\n"
         "FORMATO OBBLIGATORIO: Rispondi ESCLUSIVAMENTE con un oggetto JSON valido (senza testo fuori dal JSON) con queste chiavi esatte:\n"
         '{"led_dimagrimento": "VERDE|GIALLO|ROSSO", "led_allenamento": "VERDE|GIALLO|ROSSO", "termometro_stress": "VERDE|GIALLO|ROSSO", "consiglio_post_corsa": "testo o NESSUNO", "analisi": "testo in Markdown"}'
     )
@@ -1828,7 +2130,9 @@ def analyze_complete_day(dati_json):
             "3. **Recupero Notturno, Stress Huawei (Ultimo Valore) e Stato Cena / Chiusura a Letto:**\n"
             "4. **Piano per Domani (Corsa o Riposo e Movimento Leggero):**"
         )
-        return call_gemini_with_fallback(prompt)
+        risposta = call_gemini_with_fallback(prompt)
+        salva_previsione_peso_per_domani(risposta)
+        return risposta
 
     prompt = (
         f"{regole_comportamento}\n"
@@ -1838,7 +2142,7 @@ def analyze_complete_day(dati_json):
         "Nel campo 'analisi' scrivi in Markdown questi 4 punti:\n"
         "1. **Contatore Calorie (Huawei + Garmin), Vino Pranzo/Cena e Saldo 1600 Kcal:**\n"
         "2. **Cosa Mangiare tra le 8:00 e le 14:00 e tra le 17:00 e le 20:00 (Scalando Vino e Taralli, Senza Carne Bianca):**\n"
-        "3. **Peso, Misure/Pancia, Effetto Vino su Grassi/Ritenzione, Stress Huawei e Cena:**\n"
+        "3. **Peso Oggi vs Ieri, Esito Previsione Ieri Sera, Misure/Pancia, Vino, Stress Huawei e Cena:**\n"
         "4. **Prossima Corsa (Quando, Ritmo e Movimento Leggero):**"
     )
     return call_gemini_with_fallback(prompt)
@@ -1847,7 +2151,7 @@ def analyze_complete_day(dati_json):
 def ask_followup(dati_json, prima_analisi, domanda):
     prompt = (
         "Agisci come un esperto dietologo sportivo e coach di corsa.\n"
-        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere (scalando i bicchieri di vino di pranzo e cena), considerando l'impatto del vino su pancia/ritenzione, lo stato della cena ('cena_effettuata': se False non ha cenato e non inventare orari) e l'orario di chiusura giornata come momento in cui va a letto, usando l'ultimo valore inviato per lo stress Huawei, e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
+        "REGOLA FONDAMENTALE: Non assecondare mai l'atleta. Sii diretto, schietto e concreto, senza termini tecnici, senza carne bianca, rispettando il tetto di 1600 kcal giornaliere (scalando i bicchieri di vino di pranzo e cena), considerando l'impatto del vino su pancia/ritenzione, il confronto del peso con ieri e con la previsione della sera prima, lo stato della cena ('cena_effettuata': se False non ha cenato e non inventare orari) e l'orario di chiusura giornata come momento in cui va a letto, usando l'ultimo valore inviato per lo stress Huawei, e senza mai rimproverare l'assenza di passi quando sono state inserite calorie consumate.\n"
         f"Atleta:\n{PROFILO_UTENTE}\n"
         f"Dati completi:\n{dati_json}\n"
         f"Analisi precedente:\n{prima_analisi}\n"
@@ -1858,6 +2162,7 @@ def ask_followup(dati_json, prima_analisi, domanda):
 
 def esegui_scarico_e_analisi_oggi():
     garmin = get_garmin_client()
+    sincronizza_pesate_da_garmin(garmin, giorni=7)
     oggi_it = get_now_italia().date().isoformat()
     salute_oggi = get_daily_wellness(garmin, oggi_it)
     passi_7gg = get_last_7_days_steps(garmin)
@@ -2033,6 +2338,7 @@ def avvia_app():
         coscia_reale = to_float_sicuro(ultima_misura.get("coscia_cm"), None)
         braccio_reale = to_float_sicuro(ultima_misura.get("braccio_cm"), None)
         bf_stima_att = calcola_massa_grassa(peso_default, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
+        confronto_peso = costruisci_confronto_peso_ieri_e_previsione(storico_misure, get_now_italia().date().isoformat())
 
         # 1. PESO E MISURE
         addome_txt = f"{addome_reale:.2f} cm" if addome_reale is not None else "—"
@@ -2102,6 +2408,15 @@ def avvia_app():
             st.session_state["messaggio_aggiornamento"] = f"Salvato ({in_peso_uni:.2f} kg). {msg_g}"
             st.rerun()
 
+        parti_confronto = []
+        if confronto_peso.get("peso_ieri_kg") is not None:
+            var_txt = f" ({confronto_peso['variazione_peso_vs_ieri_kg']:+.2f} kg)" if confronto_peso.get("variazione_peso_vs_ieri_kg") is not None else ""
+            parti_confronto.append(f"Ieri ({confronto_peso['data_confronto_ieri']}): {confronto_peso['peso_ieri_kg']:.2f} kg{var_txt}")
+        if confronto_peso.get("peso_previsto_ieri_sera_kg") is not None:
+            parti_confronto.append(confronto_peso["esito_previsione_ieri_sera"])
+        if parti_confronto:
+            st.caption(" • ".join(parti_confronto))
+
         with st.expander("Storico, grafico e backup misure", expanded=False):
             st.caption("Stima massa grassa indicativa basata su BMI, età (49 anni) e sesso (166 cm).")
             if storico_misure:
@@ -2146,6 +2461,7 @@ def avvia_app():
                                 json.dump(dati_ripristinati, f, indent=2, ensure_ascii=False)
                         except Exception:
                             pass
+                        salva_stato_remoto_gist({"misure": dati_ripristinati})
                         storico_misure = dati_ripristinati
                         aggiorna_analisi_dopo_inserimento("Ripristino misure e aggiorno analisi...")
                         st.session_state["messaggio_aggiornamento"] = "Backup ripristinato."
