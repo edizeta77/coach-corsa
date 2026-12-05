@@ -141,6 +141,7 @@ st.markdown("""
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.garmin-panel-marker) {
     background-color: #f8fdfb !important;
     border: 1.5px solid #a7f3d0 !important;
+    margin-bottom: 12px !important;
 }
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.garmin-panel-marker) [data-testid="stForm"] {
     background-color: #ffffff !important;
@@ -3326,7 +3327,85 @@ def avvia_app():
         )
 
         # =========================================================
-        # 4. HUAWEI MANUALE (OPZIONALE)
+        # 4. GARMIN CONNECT (PRIMA DI HUAWEI)
+        # =========================================================
+        with st.container(border=True):
+            st.markdown(
+                f'<div class="garmin-panel-marker"></div>'
+                f'<div class="panel-header-row">'
+                f'<span class="panel-title-garmin">Garmin Connect</span>'
+                f'<span class="panel-pill-garmin">Attive: {calorie_garmin_oggi} kcal • Stress GM: {stress_gm_val if stress_gm_val is not None else "—"}</span>'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+            s_oggi_box = st.session_state.get('salute_oggi')
+            if isinstance(s_oggi_box, dict):
+                g_c1, g_c2, g_c3, g_c4 = st.columns(4)
+                g_c1.metric("Calorie Attive", f"{to_int_sicuro(s_oggi_box.get('calorie_attive'), 0)} kcal")
+                g_c2.metric("Basali (BMR)", f"{to_int_sicuro(s_oggi_box.get('calorie_a_riposo_bmr'), 0)} kcal")
+                g_c3.metric("Stress Medio GM", f"{stress_gm_val if stress_gm_val is not None else 'N/D'}")
+                g_c4.metric("Body Battery", f"{s_oggi_box.get('body_battery_attuale', 'N/D')}")
+
+            col_gm1, col_gm2 = st.columns(2)
+            with col_gm1:
+                if st.button("Sincronizza Garmin Oggi", type="primary", key="btn_sync_garmin_oggi"):
+                    with st.spinner("Scarico tutti i dati dimagrimento, stress e recupero da Garmin..."):
+                        try:
+                            esegui_scarico_e_analisi_oggi()
+                            st.session_state["messaggio_aggiornamento"] = "Dati Garmin aggiornati."
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Errore di connessione Garmin: {e}")
+
+            with col_gm2:
+                if st.button("Storico Corse Garmin", type="secondary", key="btn_storico_corse_gm"):
+                    with st.spinner("Scarico lo storico completo delle corse da Garmin..."):
+                        try:
+                            garmin = get_garmin_client()
+                            runs_scaricate = get_recent_runs(garmin, max_activities=150)
+                            st.session_state['runs'] = runs_scaricate
+                            st.success(f"Trovate {len(runs_scaricate)} corse recenti.")
+                        except Exception as e:
+                            st.error(f"Errore scarico corse: {e}")
+
+        if st.session_state.get('runs'):
+            st.markdown("#### Archivio Corse Garmin")
+            runs = st.session_state['runs']
+
+            with st.expander("Tabella confronto mensile"):
+                st.dataframe(build_monthly_summary(runs), use_container_width=True)
+
+            run_options = {}
+            for r in runs:
+                d_str = (r.get('startTimeLocal') or '')[:10]
+                km = round(to_float_sicuro(r.get('distance'), 0.0) / 1000.0, 2)
+                nome = r.get('activityName') or 'Corsa'
+                run_options[f"{d_str} - {nome} ({km} km)"] = r
+
+            selected_label = st.selectbox("Seleziona una corsa:", list(run_options.keys()))
+            selected_run = run_options[selected_label]
+
+            passo_display = format_passo(selected_run.get('averageSpeed')).replace(" min", "")
+            col1, col2, col3, col4 = st.columns(4)
+            col1.metric("Distanza", f"{round(to_float_sicuro(selected_run.get('distance'), 0.0)/1000.0, 2)} km")
+            col2.metric("Passo", passo_display)
+            col3.metric("FC Media", f"{selected_run.get('averageHR') if selected_run.get('averageHR') is not None else 'N/D'} bpm")
+            col4.metric("Calorie", f"{selected_run.get('calories') if selected_run.get('calories') is not None else 'N/D'} kcal")
+
+            if st.button("Analizza questa corsa", type="secondary"):
+                with st.spinner("Analisi della corsa in corso..."):
+                    garmin = get_garmin_client()
+                    dati_json = get_clean_run_data(
+                        garmin, selected_run, runs,
+                        giornata_conclusa=False
+                    )
+                    st.session_state['dati_json_correnti'] = dati_json
+                    st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
+                    st.session_state['risposta_domanda'] = None
+                    st.rerun()
+
+        # =========================================================
+        # 5. HUAWEI MANUALE (OPZIONALE)
         # =========================================================
         with st.container(border=True):
             st.markdown(
@@ -3376,7 +3455,7 @@ def avvia_app():
                 st.rerun()
 
         # =========================================================
-        # 5. PESO & GIROVITA
+        # 6. PESO & GIROVITA
         # =========================================================
         dist_75 = confronto_peso.get("distanza_da_obiettivo_75_kg")
         dist_75_txt = f"{dist_75:+.2f} kg da 75" if dist_75 is not None else "Target 75 kg"
@@ -3520,7 +3599,7 @@ def avvia_app():
                     st.error("File non valido.")
 
         # =========================================================
-        # AGGIUNTE PRIMA DI CHIEDI AL COACH: VINO & CENA + GARMIN & CORSE
+        # 7. VINO & CENA
         # =========================================================
         vino_badge_txt = f"Vino: {vino_pranzo_default}P+{vino_cena_default}C"
         cena_badge_txt = f"Cena: {ora_cena_curr}" if (cena_effettuata_curr and ora_cena_curr) else "Cena: No"
@@ -3575,83 +3654,8 @@ def avvia_app():
                 st.session_state["messaggio_aggiornamento"] = "Cena annullata: nessuna cena registrata."
                 st.rerun()
 
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="garmin-panel-marker"></div>'
-                f'<div class="panel-header-row">'
-                f'<span class="panel-title-garmin">Garmin Connect</span>'
-                f'<span class="panel-pill-garmin">Attive: {calorie_garmin_oggi} kcal • Stress GM: {stress_gm_val if stress_gm_val is not None else "—"}</span>'
-                f'</div>',
-                unsafe_allow_html=True
-            )
-            s_oggi_box = st.session_state.get('salute_oggi')
-            if isinstance(s_oggi_box, dict):
-                g_c1, g_c2, g_c3, g_c4 = st.columns(4)
-                g_c1.metric("Calorie Attive", f"{to_int_sicuro(s_oggi_box.get('calorie_attive'), 0)} kcal")
-                g_c2.metric("Basali (BMR)", f"{to_int_sicuro(s_oggi_box.get('calorie_a_riposo_bmr'), 0)} kcal")
-                g_c3.metric("Stress Medio GM", f"{stress_gm_val if stress_gm_val is not None else 'N/D'}")
-                g_c4.metric("Body Battery", f"{s_oggi_box.get('body_battery_attuale', 'N/D')}")
-
-            col_gm1, col_gm2 = st.columns(2)
-            with col_gm1:
-                if st.button("Sincronizza Garmin Oggi", type="primary", key="btn_sync_garmin_oggi"):
-                    with st.spinner("Scarico tutti i dati dimagrimento, stress e recupero da Garmin..."):
-                        try:
-                            esegui_scarico_e_analisi_oggi()
-                            st.session_state["messaggio_aggiornamento"] = "Dati Garmin aggiornati."
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Errore di connessione Garmin: {e}")
-
-            with col_gm2:
-                if st.button("Storico Corse Garmin", type="secondary", key="btn_storico_corse_gm"):
-                    with st.spinner("Scarico lo storico completo delle corse da Garmin..."):
-                        try:
-                            garmin = get_garmin_client()
-                            runs_scaricate = get_recent_runs(garmin, max_activities=150)
-                            st.session_state['runs'] = runs_scaricate
-                            st.success(f"Trovate {len(runs_scaricate)} corse recenti.")
-                        except Exception as e:
-                            st.error(f"Errore scarico corse: {e}")
-
-        if st.session_state.get('runs'):
-            st.markdown("#### Archivio Corse Garmin")
-            runs = st.session_state['runs']
-
-            with st.expander("Tabella confronto mensile"):
-                st.dataframe(build_monthly_summary(runs), use_container_width=True)
-
-            run_options = {}
-            for r in runs:
-                d_str = (r.get('startTimeLocal') or '')[:10]
-                km = round(to_float_sicuro(r.get('distance'), 0.0) / 1000.0, 2)
-                nome = r.get('activityName') or 'Corsa'
-                run_options[f"{d_str} - {nome} ({km} km)"] = r
-
-            selected_label = st.selectbox("Seleziona una corsa:", list(run_options.keys()))
-            selected_run = run_options[selected_label]
-
-            passo_display = format_passo(selected_run.get('averageSpeed')).replace(" min", "")
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("Distanza", f"{round(to_float_sicuro(selected_run.get('distance'), 0.0)/1000.0, 2)} km")
-            col2.metric("Passo", passo_display)
-            col3.metric("FC Media", f"{selected_run.get('averageHR') if selected_run.get('averageHR') is not None else 'N/D'} bpm")
-            col4.metric("Calorie", f"{selected_run.get('calories') if selected_run.get('calories') is not None else 'N/D'} kcal")
-
-            if st.button("Analizza questa corsa", type="secondary"):
-                with st.spinner("Analisi della corsa in corso..."):
-                    garmin = get_garmin_client()
-                    dati_json = get_clean_run_data(
-                        garmin, selected_run, runs,
-                        giornata_conclusa=False
-                    )
-                    st.session_state['dati_json_correnti'] = dati_json
-                    st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
-                    st.session_state['risposta_domanda'] = None
-                    st.rerun()
-
         # =========================================================
-        # 6. CHIEDI AL COACH
+        # 8. CHIEDI AL COACH
         # =========================================================
         st.markdown(
             '<div class="sec-head">'
