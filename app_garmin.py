@@ -3085,7 +3085,7 @@ def render_contatore_dinamico(deficit_attuale, cal_hw, cal_garmin, hw_attivo=Fal
     st.markdown(
         f'<div class="counter-card" style="border-top:4px solid {accent};">'
         f'<div class="counter-header">'
-        f'<div class="counter-title">Bilancio Calorie &amp; Obiettivo 1600</div>'
+        f'<div class="counter-title">Bilancio Calorie &amp; Obiettivo</div>'
         f'<div class="counter-pill" style="background-color:{pill_bg};color:{accent};border:1px solid {pill_border};">{stato_1600}</div>'
         f'</div>'
         f'<div class="counter-grid">'
@@ -3158,6 +3158,10 @@ def avvia_app():
 
         render_banner_allerta_recupero_garmin(st.session_state.get("salute_oggi"))
 
+        now_it = get_now_italia()
+        min_tot_now = now_it.hour * 60 + now_it.minute
+        is_notte_curr = st.session_state.get('giornata_conclusa', False)
+
         calorie_garmin_oggi = get_calorie_garmin_attuali()
         quadro_stress_oggi = calcola_quadro_stress_cronologico(st.session_state.get("salute_oggi"), huawei_oggi)
         stress_gm_val = quadro_stress_oggi.get("stress_garmin_valore")
@@ -3172,15 +3176,39 @@ def avvia_app():
         coscia_reale = to_float_sicuro(ultima_misura.get("coscia_cm"), None)
         braccio_reale = to_float_sicuro(ultima_misura.get("braccio_cm"), None)
         bf_stima_att = calcola_massa_grassa(peso_default, ALTEZZA_CM, ETA_ATLETA, IS_UOMO)
-        confronto_peso = costruisci_confronto_peso_ieri_e_previsione(storico_misure, get_now_italia().date().isoformat())
+        confronto_peso = costruisci_confronto_peso_ieri_e_previsione(storico_misure, now_it.date().isoformat())
         modello_stress_peso = calcola_modello_apprendimento_stress_peso()
 
         # =========================================================
-        # PRIMA PARTE: LIVELLI GRAFICI, INDICATORI, ANALISI & CHIUSURA
+        # 1. INSERIMENTO DATI
         # =========================================================
-        is_notte_curr = st.session_state.get('giornata_conclusa', False)
-        now_it = get_now_italia()
-        min_tot_now = now_it.hour * 60 + now_it.minute
+        st.markdown(
+            f'<div class="sec-head sec-head-input">'
+            f'<span class="sec-title">Inserimento Dati</span>'
+            f'<span class="sec-meta-neutral">Deficit {deficit_attuale} kcal</span>'
+            f'</div>',
+            unsafe_allow_html=True
+        )
+        with st.form("form_deficit_rapido", clear_on_submit=False):
+            in_deficit = st.number_input(
+                "Obiettivo deficit (kcal)",
+                min_value=0,
+                max_value=5000,
+                value=min(max(0, deficit_attuale), 5000),
+                step=1,
+                key="input_deficit_giornaliero"
+            )
+            salva_def = st.form_submit_button("Aggiorna Deficit", type="primary")
+
+        if salva_def:
+            deficit_attuale = salva_deficit(in_deficit)
+            aggiorna_analisi_dopo_inserimento("Aggiorno deficit e ricalcolo contatore e analisi...")
+            st.session_state["messaggio_aggiornamento"] = f"Deficit aggiornato a {deficit_attuale} kcal."
+            st.rerun()
+
+        # =========================================================
+        # 2. INDICATORI & ANALISI COACH
+        # =========================================================
         if cena_effettuata_curr:
             pasto_badge = f"Cena fatta ({ora_cena_curr})" if ora_cena_curr else "Cena fatta"
         elif min_tot_now < 14 * 60 + 30:
@@ -3227,12 +3255,6 @@ def avvia_app():
         with c3:
             st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
             render_batteria_stress(col_stress_reale, perc_stress_reale, desc_stress_reale)
-
-        render_contatore_dinamico(
-            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
-            hw_attivo=hw_attivo,
-            vino_pranzo=vino_pranzo_default, vino_cena=vino_cena_default
-        )
 
         if st.session_state.get('salute_oggi'):
             s_oggi = st.session_state['salute_oggi']
@@ -3294,56 +3316,68 @@ def avvia_app():
             ora_cl_msg = st.session_state.get('ora_chiusura_giornata') or ""
             st.info(f"Giornata chiusa alle **{ora_cl_msg}** (considerata come ora in cui vai a letto).")
 
-        if st.session_state.get('salute_oggi') or st.session_state.get('runs') or st.session_state.get('ultima_analisi'):
+        # =========================================================
+        # 3. BILANCIO CALORIE & OBIETTIVO
+        # =========================================================
+        render_contatore_dinamico(
+            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
+            hw_attivo=hw_attivo,
+            vino_pranzo=vino_pranzo_default, vino_cena=vino_cena_default
+        )
+
+        # =========================================================
+        # 4. HUAWEI MANUALE (OPZIONALE)
+        # =========================================================
+        with st.container(border=True):
             st.markdown(
-                '<div class="sec-head">'
-                '<span class="sec-title">Chiedi al Coach</span>'
-                '<span class="sec-meta">Domande rapide</span>'
-                '</div>',
+                f'<div class="huawei-panel-marker"></div>'
+                f'<div class="panel-header-row">'
+                f'<span class="panel-title-huawei">Huawei Manuale (Opzionale)</span>'
+                f'<span class="panel-pill-huawei">{"HW: " + str(calorie_hw_eff) + " kcal • Stress HW: " + (str(stress_hw_ultimo_val) if stress_hw_ultimo_val is not None else "—") if hw_attivo else "Nessun dato Huawei oggi"}</span>'
+                f'</div>',
                 unsafe_allow_html=True
             )
-            domanda = st.text_input("Domanda su calorie, vino, girovita, stress o corsa:")
-            if st.button("Invia domanda", type="primary"):
-                if domanda.strip():
-                    with st.spinner("Risposta in corso..."):
-                        dati_json = st.session_state.get('dati_json_correnti') or costruisci_json_base_minimo()
-                        analisi_prec = st.session_state.get('ultima_analisi', 'Nessuna')
-                        risp = ask_followup(dati_json, analisi_prec, domanda)
-                        st.session_state['risposta_domanda'] = risp
-                else:
-                    st.warning("Scrivi prima una domanda.")
+            with st.form("form_solo_huawei", clear_on_submit=False):
+                c_hw1, c_hw2 = st.columns(2)
+                with c_hw1:
+                    in_calorie_hw = st.number_input(
+                        "Calorie Huawei (kcal)",
+                        min_value=0,
+                        max_value=15000,
+                        value=calorie_hw_eff,
+                        step=1,
+                        key="input_calorie_solo_huawei"
+                    )
+                with c_hw2:
+                    in_stress_hw = st.number_input(
+                        "Stress Huawei (1-100)",
+                        min_value=1,
+                        max_value=100,
+                        value=stress_hw_input_default,
+                        step=1,
+                        key="input_stress_solo_huawei"
+                    )
+                includi_stress_hw = st.checkbox(
+                    "Registra stress Huawei",
+                    value=bool(hw_attivo and stress_hw_ultimo_val is not None)
+                )
+                salva_hw = st.form_submit_button("Salva Dati Huawei", type="primary")
 
-            if st.session_state.get('risposta_domanda'):
-                with st.container(border=True):
-                    st.markdown(st.session_state['risposta_domanda'])
+            if salva_hw:
+                cal_da_salvare = int(in_calorie_hw) if int(in_calorie_hw) > 0 else None
+                stress_da_salvare = int(in_stress_hw) if includi_stress_hw else None
+                dati_salvati = salva_solo_dati_huawei(calorie=cal_da_salvare, stress=stress_da_salvare)
+                aggiorna_analisi_dopo_inserimento("Registro dati Huawei e ricalcolo analisi...")
+                st.session_state["messaggio_aggiornamento"] = (
+                    f"Dati Huawei salvati alle {dati_salvati['aggiornato_alle_huawei']}: "
+                    f"{str(cal_da_salvare) + ' kcal' if cal_da_salvare else 'senza calorie HW'}"
+                    f"{' • Stress HW ' + str(stress_da_salvare) if stress_da_salvare is not None else ''}."
+                )
+                st.rerun()
 
         # =========================================================
-        # SECONDA PARTE: INSERIMENTO DATI & ARCHIVI
+        # 5. PESO & GIROVITA
         # =========================================================
-        st.markdown(
-            f'<div class="sec-head sec-head-input">'
-            f'<span class="sec-title">Inserimento Dati</span>'
-            f'<span class="sec-meta-neutral">Deficit {deficit_attuale} kcal</span>'
-            f'</div>',
-            unsafe_allow_html=True
-        )
-        with st.form("form_deficit_rapido", clear_on_submit=False):
-            in_deficit = st.number_input(
-                "Obiettivo deficit (kcal)",
-                min_value=0,
-                max_value=5000,
-                value=min(max(0, deficit_attuale), 5000),
-                step=1,
-                key="input_deficit_giornaliero"
-            )
-            salva_def = st.form_submit_button("Aggiorna Deficit", type="primary")
-
-        if salva_def:
-            deficit_attuale = salva_deficit(in_deficit)
-            aggiorna_analisi_dopo_inserimento("Aggiorno deficit e ricalcolo contatore e analisi...")
-            st.session_state["messaggio_aggiornamento"] = f"Deficit aggiornato a {deficit_attuale} kcal."
-            st.rerun()
-
         dist_75 = confronto_peso.get("distanza_da_obiettivo_75_kg")
         dist_75_txt = f"{dist_75:+.2f} kg da 75" if dist_75 is not None else "Target 75 kg"
         addome_txt = f"{addome_reale:.2f} cm" if addome_reale is not None else "—"
@@ -3485,6 +3519,62 @@ def avvia_app():
                 except Exception:
                     st.error("File non valido.")
 
+        # =========================================================
+        # AGGIUNTE PRIMA DI CHIEDI AL COACH: VINO & CENA + GARMIN & CORSE
+        # =========================================================
+        vino_badge_txt = f"Vino: {vino_pranzo_default}P+{vino_cena_default}C"
+        cena_badge_txt = f"Cena: {ora_cena_curr}" if (cena_effettuata_curr and ora_cena_curr) else "Cena: No"
+        st.markdown(
+            f'<div class="sec-head sec-head-input">'
+            f'<span class="sec-title">Vino &amp; Cena</span>'
+            f'<span class="sec-meta-neutral">{vino_badge_txt} • {cena_badge_txt}</span>'
+            f'</div>',
+            unsafe_allow_html=True
+        )
+        with st.form("form_solo_vino", clear_on_submit=False):
+            c_v1, c_v2 = st.columns(2)
+            with c_v1:
+                in_vino_pranzo = st.number_input(
+                    "Vino pranzo (bicch.)",
+                    min_value=0,
+                    max_value=10,
+                    value=vino_pranzo_default,
+                    step=1,
+                    key="input_vino_pranzo_indip"
+                )
+            with c_v2:
+                in_vino_cena = st.number_input(
+                    "Vino cena (bicch.)",
+                    min_value=0,
+                    max_value=10,
+                    value=vino_cena_default,
+                    step=1,
+                    key="input_vino_cena_indip"
+                )
+            salva_vino = st.form_submit_button("Salva Bicchieri di Vino", type="primary")
+
+        if salva_vino:
+            salva_solo_vino(vino_pranzo=in_vino_pranzo, vino_cena=in_vino_cena)
+            aggiorna_analisi_dopo_inserimento("Aggiorno conteggio vino senza toccare lo stress...")
+            st.session_state["messaggio_aggiornamento"] = (
+                f"Vino aggiornato: {int(in_vino_pranzo)} pranzo + {int(in_vino_cena)} cena."
+            )
+            st.rerun()
+
+        c_cena1, c_cena2 = st.columns(2)
+        with c_cena1:
+            if st.button("Ho Cenato", type="primary", key="btn_ho_cenato_indip"):
+                dati_cena = registra_cena_adesso()
+                aggiorna_analisi_dopo_inserimento("Registro la cena e ricalcolo analisi...")
+                st.session_state["messaggio_aggiornamento"] = f"Cena registrata alle {dati_cena['ora_cena']}."
+                st.rerun()
+        with c_cena2:
+            if st.button("Annulla Cena", type="secondary", key="btn_annulla_cena_indip"):
+                annulla_cena_registrata()
+                aggiorna_analisi_dopo_inserimento("Annullo la cena e ricalcolo analisi...")
+                st.session_state["messaggio_aggiornamento"] = "Cena annullata: nessuna cena registrata."
+                st.rerun()
+
         with st.container(border=True):
             st.markdown(
                 f'<div class="garmin-panel-marker"></div>'
@@ -3560,105 +3650,30 @@ def avvia_app():
                     st.session_state['risposta_domanda'] = None
                     st.rerun()
 
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="huawei-panel-marker"></div>'
-                f'<div class="panel-header-row">'
-                f'<span class="panel-title-huawei">Huawei Manuale (Opzionale)</span>'
-                f'<span class="panel-pill-huawei">{"HW: " + str(calorie_hw_eff) + " kcal • Stress HW: " + (str(stress_hw_ultimo_val) if stress_hw_ultimo_val is not None else "—") if hw_attivo else "Nessun dato Huawei oggi"}</span>'
-                f'</div>',
-                unsafe_allow_html=True
-            )
-            with st.form("form_solo_huawei", clear_on_submit=False):
-                c_hw1, c_hw2 = st.columns(2)
-                with c_hw1:
-                    in_calorie_hw = st.number_input(
-                        "Calorie Huawei (kcal)",
-                        min_value=0,
-                        max_value=15000,
-                        value=calorie_hw_eff,
-                        step=1,
-                        key="input_calorie_solo_huawei"
-                    )
-                with c_hw2:
-                    in_stress_hw = st.number_input(
-                        "Stress Huawei (1-100)",
-                        min_value=1,
-                        max_value=100,
-                        value=stress_hw_input_default,
-                        step=1,
-                        key="input_stress_solo_huawei"
-                    )
-                includi_stress_hw = st.checkbox(
-                    "Registra stress Huawei",
-                    value=bool(hw_attivo and stress_hw_ultimo_val is not None)
-                )
-                salva_hw = st.form_submit_button("Salva Dati Huawei", type="primary")
-
-            if salva_hw:
-                cal_da_salvare = int(in_calorie_hw) if int(in_calorie_hw) > 0 else None
-                stress_da_salvare = int(in_stress_hw) if includi_stress_hw else None
-                dati_salvati = salva_solo_dati_huawei(calorie=cal_da_salvare, stress=stress_da_salvare)
-                aggiorna_analisi_dopo_inserimento("Registro dati Huawei e ricalcolo analisi...")
-                st.session_state["messaggio_aggiornamento"] = (
-                    f"Dati Huawei salvati alle {dati_salvati['aggiornato_alle_huawei']}: "
-                    f"{str(cal_da_salvare) + ' kcal' if cal_da_salvare else 'senza calorie HW'}"
-                    f"{' • Stress HW ' + str(stress_da_salvare) if stress_da_salvare is not None else ''}."
-                )
-                st.rerun()
-
-        vino_badge_txt = f"Vino: {vino_pranzo_default}P+{vino_cena_default}C"
-        cena_badge_txt = f"Cena: {ora_cena_curr}" if (cena_effettuata_curr and ora_cena_curr) else "Cena: No"
+        # =========================================================
+        # 6. CHIEDI AL COACH
+        # =========================================================
         st.markdown(
-            f'<div class="sec-head sec-head-input">'
-            f'<span class="sec-title">Vino &amp; Cena</span>'
-            f'<span class="sec-meta-neutral">{vino_badge_txt} • {cena_badge_txt}</span>'
-            f'</div>',
+            '<div class="sec-head">'
+            '<span class="sec-title">Chiedi al Coach</span>'
+            '<span class="sec-meta">Domande rapide</span>'
+            '</div>',
             unsafe_allow_html=True
         )
-        with st.form("form_solo_vino", clear_on_submit=False):
-            c_v1, c_v2 = st.columns(2)
-            with c_v1:
-                in_vino_pranzo = st.number_input(
-                    "Vino pranzo (bicch.)",
-                    min_value=0,
-                    max_value=10,
-                    value=vino_pranzo_default,
-                    step=1,
-                    key="input_vino_pranzo_indip"
-                )
-            with c_v2:
-                in_vino_cena = st.number_input(
-                    "Vino cena (bicch.)",
-                    min_value=0,
-                    max_value=10,
-                    value=vino_cena_default,
-                    step=1,
-                    key="input_vino_cena_indip"
-                )
-            salva_vino = st.form_submit_button("Salva Bicchieri di Vino", type="primary")
+        domanda = st.text_input("Domanda su calorie, vino, girovita, stress o corsa:")
+        if st.button("Invia domanda", type="primary"):
+            if domanda.strip():
+                with st.spinner("Risposta in corso..."):
+                    dati_json = st.session_state.get('dati_json_correnti') or costruisci_json_base_minimo()
+                    analisi_prec = st.session_state.get('ultima_analisi', 'Nessuna')
+                    risp = ask_followup(dati_json, analisi_prec, domanda)
+                    st.session_state['risposta_domanda'] = risp
+            else:
+                st.warning("Scrivi prima una domanda.")
 
-        if salva_vino:
-            salva_solo_vino(vino_pranzo=in_vino_pranzo, vino_cena=in_vino_cena)
-            aggiorna_analisi_dopo_inserimento("Aggiorno conteggio vino senza toccare lo stress...")
-            st.session_state["messaggio_aggiornamento"] = (
-                f"Vino aggiornato: {int(in_vino_pranzo)} pranzo + {int(in_vino_cena)} cena."
-            )
-            st.rerun()
-
-        c_cena1, c_cena2 = st.columns(2)
-        with c_cena1:
-            if st.button("Ho Cenato", type="primary", key="btn_ho_cenato_indip"):
-                dati_cena = registra_cena_adesso()
-                aggiorna_analisi_dopo_inserimento("Registro la cena e ricalcolo analisi...")
-                st.session_state["messaggio_aggiornamento"] = f"Cena registrata alle {dati_cena['ora_cena']}."
-                st.rerun()
-        with c_cena2:
-            if st.button("Annulla Cena", type="secondary", key="btn_annulla_cena_indip"):
-                annulla_cena_registrata()
-                aggiorna_analisi_dopo_inserimento("Annullo la cena e ricalcolo analisi...")
-                st.session_state["messaggio_aggiornamento"] = "Cena annullata: nessuna cena registrata."
-                st.rerun()
+        if st.session_state.get('risposta_domanda'):
+            with st.container(border=True):
+                st.markdown(st.session_state['risposta_domanda'])
 
     except Exception as e:
         st.error(f"Errore imprevisto nell'app: {e}")
