@@ -151,6 +151,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.garmin-panel-marker) [data-
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) {
     background-color: #f8fbff !important;
     border: 1.5px solid #bae6fd !important;
+    margin-bottom: 12px !important;
 }
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-testid="stForm"] {
     background-color: #ffffff !important;
@@ -224,6 +225,19 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     font-weight: 500;
     line-height: 1.45;
     color: #1e293b !important;
+}
+
+.box-chiusura-previsione {
+    background-color: #ecfdf5 !important;
+    border: 1.5px solid #6ee7b7;
+    border-left: 6px solid #065f46;
+    border-radius: 16px;
+    padding: 13px 16px;
+    margin-top: 16px;
+    margin-bottom: 10px;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0f172a !important;
 }
 
 div.stButton > button,
@@ -1597,6 +1611,7 @@ def salva_previsione_peso_per_domani(testo_analisi):
     registra_contesto_serale_stress_peso(oggi_str, peso_previsto_domani=peso_prev)
 
     if peso_prev is None:
+        st.session_state.pop("previsione_chiusura_corrente", None)
         return None
 
     prev_map = dict(carica_previsioni_peso())
@@ -1607,6 +1622,7 @@ def salva_previsione_peso_per_domani(testo_analisi):
         "registrato_alle": format_timestamp_italia()
     }
     st.session_state["previsioni_peso_mem"] = prev_map
+    st.session_state["previsione_chiusura_corrente"] = prev_map[domani_str]
     salva_stato_remoto_gist({"previsioni_peso": prev_map})
     return prev_map[domani_str]
 
@@ -2991,6 +3007,7 @@ def esegui_scarico_e_analisi_oggi():
 
     st.session_state['giornata_conclusa'] = False
     st.session_state['ora_chiusura_giornata'] = None
+    st.session_state.pop('previsione_chiusura_corrente', None)
 
     dati_oggi_json, corsa_oggi_trovata = build_today_smart_json(
         garmin, salute_oggi, passi_7gg, ultime_corse,
@@ -3034,6 +3051,7 @@ def chiudi_giornata_ora():
 def annulla_fine_giornata():
     st.session_state['giornata_conclusa'] = False
     st.session_state['ora_chiusura_giornata'] = None
+    st.session_state.pop('previsione_chiusura_corrente', None)
     sincronizza_json_locale_veloce()
     dati_json = st.session_state.get('dati_json_correnti') or costruisci_json_base_minimo()
     with st.spinner("Annullo fine giornata e ripristino l'analisi diurna..."):
@@ -3181,7 +3199,7 @@ def avvia_app():
         modello_stress_peso = calcola_modello_apprendimento_stress_peso()
 
         # =========================================================
-        # 1. INSERIMENTO DATI
+        # 1. INSERIMENTO DATI (OBIETTIVO DEFICIT)
         # =========================================================
         st.markdown(
             f'<div class="sec-head sec-head-input">'
@@ -3208,254 +3226,7 @@ def avvia_app():
             st.rerun()
 
         # =========================================================
-        # 2. INDICATORI & ANALISI COACH
-        # =========================================================
-        if cena_effettuata_curr:
-            pasto_badge = f"Cena fatta ({ora_cena_curr})" if ora_cena_curr else "Cena fatta"
-        elif min_tot_now < 14 * 60 + 30:
-            pasto_badge = "Focus: Pranzo"
-        else:
-            pasto_badge = "Focus: Cena"
-
-        st.markdown(
-            f'<div class="sec-head">'
-            f'<span class="sec-title">Indicatori &amp; Analisi Coach</span>'
-            f'<span class="sec-meta">{pasto_badge} • Target 75 kg</span>'
-            f'</div>',
-            unsafe_allow_html=True
-        )
-
-        _, led_all, _, box_post_corsa, testo = estrai_led_e_testo(
-            st.session_state.get('ultima_analisi') or ""
-        )
-        bb_reale = get_body_battery_attiva(st.session_state.get('salute_oggi'))
-        col_stress_reale, perc_stress_reale, desc_stress_reale = calcola_stato_stress_energia_reale(
-            quadro_stress_oggi, bb_reale
-        )
-        led_dim = calcola_led_dimagrimento_coerente(
-            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi, quadro_stress_oggi, huawei_oggi
-        )
-        testi_dim = {
-            "VERDE": "In linea su calorie, vino e girovita",
-            "GIALLO": "Attenzione a bilancio calorico, vino o girovita",
-            "ROSSO": "Troppo vino o scostamento netto su girovita/budget"
-        }
-        testi_all = {
-            "VERDE": "Recupero o stimolo adeguato",
-            "GIALLO": "Dosare intensità o curare recupero",
-            "ROSSO": "Fatica elevata, meglio alleggerire"
-        }
-
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
-            render_led("Dimagrimento", led_dim, testi_dim[led_dim])
-        with c2:
-            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
-            render_led("Allenamento", led_all, testi_all[led_all])
-        with c3:
-            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
-            render_batteria_stress(col_stress_reale, perc_stress_reale, desc_stress_reale)
-
-        if st.session_state.get('salute_oggi'):
-            s_oggi = st.session_state['salute_oggi']
-            ha_corso = st.session_state.get('corsa_oggi_trovata', False)
-            cal_att = to_int_sicuro(s_oggi.get("calorie_attive"), 0)
-            kcal_v = (vino_pranzo_default + vino_cena_default) * KCAL_PER_BICCHIERE_VINO
-            cal_eff_curr, _, _, _ = calcola_calorie_effettive_giorno(cal_att, calorie_hw_eff, hw_attivo)
-            cnt_oggi = calcola_contatore_calorie_e_deficit(deficit_attuale, cal_eff_curr, kcal_v)
-            riepilogo_txt = (
-                f"{now_it.date().isoformat()} ({now_it.strftime('%H:%M')}) • "
-                f"Caricate: {cnt_oggi['calorie_caricate_totali_kcal']} kcal • "
-                f"Saldo netto: {cnt_oggi['saldo_rispetto_1600_kcal']:+d} • "
-                f"{quadro_stress_oggi['dettaglio_breve']} • "
-                f"Corsa oggi: {'Sì' if ha_corso else 'No'}"
-            )
-            st.markdown(f'<div class="badge-info">{riepilogo_txt}</div>', unsafe_allow_html=True)
-
-        if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
-            st.markdown(
-                f'<div class="box-post-corsa"><b>Post-Corsa Oggi:</b><br>{box_post_corsa}</div>',
-                unsafe_allow_html=True
-            )
-
-        if testo:
-            with st.container(border=True):
-                st.markdown(testo)
-
-        col_fg1, col_fg2 = st.columns(2)
-        with col_fg1:
-            if st.button(
-                "Chiudi Giornata",
-                type="primary" if not is_notte_curr else "secondary",
-                key="btn_chiudi_giornata_sotto"
-            ):
-                with st.spinner("Chiudo la giornata (ora a letto) e calcolo il peso previsto per domattina..."):
-                    try:
-                        chiudi_giornata_ora()
-                        st.rerun()
-                    except Exception as e:
-                        st.session_state['giornata_conclusa'] = False
-                        st.session_state['ora_chiusura_giornata'] = None
-                        st.error(f"Errore nella chiusura serale: {e}")
-        with col_fg2:
-            if st.button(
-                "Annulla Giornata",
-                type="primary" if is_notte_curr else "secondary",
-                key="btn_annulla_giornata_sotto"
-            ):
-                if is_notte_curr:
-                    try:
-                        annulla_fine_giornata()
-                        st.rerun()
-                    except Exception as e:
-                        st.error(f"Errore nell'annullamento fine giornata: {e}")
-                else:
-                    st.info("La giornata non è attualmente chiusa.")
-
-        if is_notte_curr:
-            ora_cl_msg = st.session_state.get('ora_chiusura_giornata') or ""
-            st.info(f"Giornata chiusa alle **{ora_cl_msg}** (considerata come ora in cui vai a letto).")
-
-        # =========================================================
-        # 3. BILANCIO CALORIE & OBIETTIVO
-        # =========================================================
-        render_contatore_dinamico(
-            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
-            hw_attivo=hw_attivo,
-            vino_pranzo=vino_pranzo_default, vino_cena=vino_cena_default
-        )
-
-        # =========================================================
-        # 4. GARMIN CONNECT (PRIMA DI HUAWEI)
-        # =========================================================
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="garmin-panel-marker"></div>'
-                f'<div class="panel-header-row">'
-                f'<span class="panel-title-garmin">Garmin Connect</span>'
-                f'<span class="panel-pill-garmin">Attive: {calorie_garmin_oggi} kcal • Stress GM: {stress_gm_val if stress_gm_val is not None else "—"}</span>'
-                f'</div>',
-                unsafe_allow_html=True
-            )
-            s_oggi_box = st.session_state.get('salute_oggi')
-            if isinstance(s_oggi_box, dict):
-                g_c1, g_c2, g_c3, g_c4 = st.columns(4)
-                g_c1.metric("Calorie Attive", f"{to_int_sicuro(s_oggi_box.get('calorie_attive'), 0)} kcal")
-                g_c2.metric("Basali (BMR)", f"{to_int_sicuro(s_oggi_box.get('calorie_a_riposo_bmr'), 0)} kcal")
-                g_c3.metric("Stress Medio GM", f"{stress_gm_val if stress_gm_val is not None else 'N/D'}")
-                g_c4.metric("Body Battery", f"{s_oggi_box.get('body_battery_attuale', 'N/D')}")
-
-            col_gm1, col_gm2 = st.columns(2)
-            with col_gm1:
-                if st.button("Sincronizza Garmin Oggi", type="primary", key="btn_sync_garmin_oggi"):
-                    with st.spinner("Scarico tutti i dati dimagrimento, stress e recupero da Garmin..."):
-                        try:
-                            esegui_scarico_e_analisi_oggi()
-                            st.session_state["messaggio_aggiornamento"] = "Dati Garmin aggiornati."
-                            st.rerun()
-                        except Exception as e:
-                            st.error(f"Errore di connessione Garmin: {e}")
-
-            with col_gm2:
-                if st.button("Storico Corse Garmin", type="secondary", key="btn_storico_corse_gm"):
-                    with st.spinner("Scarico lo storico completo delle corse da Garmin..."):
-                        try:
-                            garmin = get_garmin_client()
-                            runs_scaricate = get_recent_runs(garmin, max_activities=150)
-                            st.session_state['runs'] = runs_scaricate
-                            st.success(f"Trovate {len(runs_scaricate)} corse recenti.")
-                        except Exception as e:
-                            st.error(f"Errore scarico corse: {e}")
-
-        if st.session_state.get('runs'):
-            st.markdown("#### Archivio Corse Garmin")
-            runs = st.session_state['runs']
-
-            with st.expander("Tabella confronto mensile"):
-                st.dataframe(build_monthly_summary(runs), use_container_width=True)
-
-            run_options = {}
-            for r in runs:
-                d_str = (r.get('startTimeLocal') or '')[:10]
-                km = round(to_float_sicuro(r.get('distance'), 0.0) / 1000.0, 2)
-                nome = r.get('activityName') or 'Corsa'
-                run_options[f"{d_str} - {nome} ({km} km)"] = r
-
-            selected_label = st.selectbox("Seleziona una corsa:", list(run_options.keys()))
-            selected_run = run_options[selected_label]
-
-            passo_display = format_passo(selected_run.get('averageSpeed')).replace(" min", "")
-            col1, col2, col3, col4 = st.columns(4)
-            col1.metric("Distanza", f"{round(to_float_sicuro(selected_run.get('distance'), 0.0)/1000.0, 2)} km")
-            col2.metric("Passo", passo_display)
-            col3.metric("FC Media", f"{selected_run.get('averageHR') if selected_run.get('averageHR') is not None else 'N/D'} bpm")
-            col4.metric("Calorie", f"{selected_run.get('calories') if selected_run.get('calories') is not None else 'N/D'} kcal")
-
-            if st.button("Analizza questa corsa", type="secondary"):
-                with st.spinner("Analisi della corsa in corso..."):
-                    garmin = get_garmin_client()
-                    dati_json = get_clean_run_data(
-                        garmin, selected_run, runs,
-                        giornata_conclusa=False
-                    )
-                    st.session_state['dati_json_correnti'] = dati_json
-                    st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
-                    st.session_state['risposta_domanda'] = None
-                    st.rerun()
-
-        # =========================================================
-        # 5. HUAWEI MANUALE (OPZIONALE)
-        # =========================================================
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="huawei-panel-marker"></div>'
-                f'<div class="panel-header-row">'
-                f'<span class="panel-title-huawei">Huawei Manuale (Opzionale)</span>'
-                f'<span class="panel-pill-huawei">{"HW: " + str(calorie_hw_eff) + " kcal • Stress HW: " + (str(stress_hw_ultimo_val) if stress_hw_ultimo_val is not None else "—") if hw_attivo else "Nessun dato Huawei oggi"}</span>'
-                f'</div>',
-                unsafe_allow_html=True
-            )
-            with st.form("form_solo_huawei", clear_on_submit=False):
-                c_hw1, c_hw2 = st.columns(2)
-                with c_hw1:
-                    in_calorie_hw = st.number_input(
-                        "Calorie Huawei (kcal)",
-                        min_value=0,
-                        max_value=15000,
-                        value=calorie_hw_eff,
-                        step=1,
-                        key="input_calorie_solo_huawei"
-                    )
-                with c_hw2:
-                    in_stress_hw = st.number_input(
-                        "Stress Huawei (1-100)",
-                        min_value=1,
-                        max_value=100,
-                        value=stress_hw_input_default,
-                        step=1,
-                        key="input_stress_solo_huawei"
-                    )
-                includi_stress_hw = st.checkbox(
-                    "Registra stress Huawei",
-                    value=bool(hw_attivo and stress_hw_ultimo_val is not None)
-                )
-                salva_hw = st.form_submit_button("Salva Dati Huawei", type="primary")
-
-            if salva_hw:
-                cal_da_salvare = int(in_calorie_hw) if int(in_calorie_hw) > 0 else None
-                stress_da_salvare = int(in_stress_hw) if includi_stress_hw else None
-                dati_salvati = salva_solo_dati_huawei(calorie=cal_da_salvare, stress=stress_da_salvare)
-                aggiorna_analisi_dopo_inserimento("Registro dati Huawei e ricalcolo analisi...")
-                st.session_state["messaggio_aggiornamento"] = (
-                    f"Dati Huawei salvati alle {dati_salvati['aggiornato_alle_huawei']}: "
-                    f"{str(cal_da_salvare) + ' kcal' if cal_da_salvare else 'senza calorie HW'}"
-                    f"{' • Stress HW ' + str(stress_da_salvare) if stress_da_salvare is not None else ''}."
-                )
-                st.rerun()
-
-        # =========================================================
-        # 6. PESO & GIROVITA
+        # 2. PESO & GIROVITA (SUBITO SOTTO OBIETTIVO DEFICIT)
         # =========================================================
         dist_75 = confronto_peso.get("distanza_da_obiettivo_75_kg")
         dist_75_txt = f"{dist_75:+.2f} kg da 75" if dist_75 is not None else "Target 75 kg"
@@ -3599,6 +3370,222 @@ def avvia_app():
                     st.error("File non valido.")
 
         # =========================================================
+        # 3. INDICATORI & ANALISI COACH
+        # =========================================================
+        if cena_effettuata_curr:
+            pasto_badge = f"Cena fatta ({ora_cena_curr})" if ora_cena_curr else "Cena fatta"
+        elif min_tot_now < 14 * 60 + 30:
+            pasto_badge = "Focus: Pranzo"
+        else:
+            pasto_badge = "Focus: Cena"
+
+        st.markdown(
+            f'<div class="sec-head">'
+            f'<span class="sec-title">Indicatori &amp; Analisi Coach</span>'
+            f'<span class="sec-meta">{pasto_badge} • Target 75 kg</span>'
+            f'</div>',
+            unsafe_allow_html=True
+        )
+
+        _, led_all, _, box_post_corsa, testo = estrai_led_e_testo(
+            st.session_state.get('ultima_analisi') or ""
+        )
+        bb_reale = get_body_battery_attiva(st.session_state.get('salute_oggi'))
+        col_stress_reale, perc_stress_reale, desc_stress_reale = calcola_stato_stress_energia_reale(
+            quadro_stress_oggi, bb_reale
+        )
+        led_dim = calcola_led_dimagrimento_coerente(
+            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi, quadro_stress_oggi, huawei_oggi
+        )
+        testi_dim = {
+            "VERDE": "In linea su calorie, vino e girovita",
+            "GIALLO": "Attenzione a bilancio calorico, vino o girovita",
+            "ROSSO": "Troppo vino o scostamento netto su girovita/budget"
+        }
+        testi_all = {
+            "VERDE": "Recupero o stimolo adeguato",
+            "GIALLO": "Dosare intensità o curare recupero",
+            "ROSSO": "Fatica elevata, meglio alleggerire"
+        }
+
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
+            render_led("Dimagrimento", led_dim, testi_dim[led_dim])
+        with c2:
+            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
+            render_led("Allenamento", led_all, testi_all[led_all])
+        with c3:
+            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
+            render_batteria_stress(col_stress_reale, perc_stress_reale, desc_stress_reale)
+
+        if st.session_state.get('salute_oggi'):
+            s_oggi = st.session_state['salute_oggi']
+            ha_corso = st.session_state.get('corsa_oggi_trovata', False)
+            cal_att = to_int_sicuro(s_oggi.get("calorie_attive"), 0)
+            kcal_v = (vino_pranzo_default + vino_cena_default) * KCAL_PER_BICCHIERE_VINO
+            cal_eff_curr, _, _, _ = calcola_calorie_effettive_giorno(cal_att, calorie_hw_eff, hw_attivo)
+            cnt_oggi = calcola_contatore_calorie_e_deficit(deficit_attuale, cal_eff_curr, kcal_v)
+            riepilogo_txt = (
+                f"{now_it.date().isoformat()} ({now_it.strftime('%H:%M')}) • "
+                f"Caricate: {cnt_oggi['calorie_caricate_totali_kcal']} kcal • "
+                f"Saldo netto: {cnt_oggi['saldo_rispetto_1600_kcal']:+d} • "
+                f"{quadro_stress_oggi['dettaglio_breve']} • "
+                f"Corsa oggi: {'Sì' if ha_corso else 'No'}"
+            )
+            st.markdown(f'<div class="badge-info">{riepilogo_txt}</div>', unsafe_allow_html=True)
+
+        if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
+            st.markdown(
+                f'<div class="box-post-corsa"><b>Post-Corsa Oggi:</b><br>{box_post_corsa}</div>',
+                unsafe_allow_html=True
+            )
+
+        if testo:
+            with st.container(border=True):
+                st.markdown(testo)
+
+        # =========================================================
+        # 4. BILANCIO CALORIE & OBIETTIVO
+        # =========================================================
+        render_contatore_dinamico(
+            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
+            hw_attivo=hw_attivo,
+            vino_pranzo=vino_pranzo_default, vino_cena=vino_cena_default
+        )
+
+        # =========================================================
+        # 5. GARMIN CONNECT (COMPATTO COME HUAWEI)
+        # =========================================================
+        with st.container(border=True):
+            st.markdown(
+                f'<div class="garmin-panel-marker"></div>'
+                f'<div class="panel-header-row">'
+                f'<span class="panel-title-garmin">Garmin Connect</span>'
+                f'<span class="panel-pill-garmin">Attive: {calorie_garmin_oggi} kcal • Stress GM: {stress_gm_val if stress_gm_val is not None else "—"}</span>'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+            with st.form("form_garmin_compatto", clear_on_submit=False):
+                g_c1, g_c2 = st.columns(2)
+                with g_c1:
+                    st.metric("Calorie Attive GM", f"{calorie_garmin_oggi} kcal")
+                with g_c2:
+                    st.metric("Stress GM", f"{stress_gm_val if stress_gm_val is not None else 'N/D'}")
+
+                col_gm1, col_gm2 = st.columns(2)
+                with col_gm1:
+                    btn_sync_gm = st.form_submit_button("Sincronizza Garmin", type="primary")
+                with col_gm2:
+                    btn_corse_gm = st.form_submit_button("Storico Corse", type="secondary")
+
+            if btn_sync_gm:
+                with st.spinner("Scarico dati da Garmin..."):
+                    try:
+                        esegui_scarico_e_analisi_oggi()
+                        st.session_state["messaggio_aggiornamento"] = "Dati Garmin aggiornati."
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Errore di connessione Garmin: {e}")
+
+            if btn_corse_gm:
+                with st.spinner("Scarico storico corse da Garmin..."):
+                    try:
+                        garmin = get_garmin_client()
+                        runs_scaricate = get_recent_runs(garmin, max_activities=150)
+                        st.session_state['runs'] = runs_scaricate
+                        st.session_state["messaggio_aggiornamento"] = f"Trovate {len(runs_scaricate)} corse recenti."
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Errore scarico corse: {e}")
+
+        if st.session_state.get('runs'):
+            with st.expander("Archivio Corse Garmin", expanded=False):
+                runs = st.session_state['runs']
+
+                with st.expander("Tabella confronto mensile"):
+                    st.dataframe(build_monthly_summary(runs), use_container_width=True)
+
+                run_options = {}
+                for r in runs:
+                    d_str = (r.get('startTimeLocal') or '')[:10]
+                    km = round(to_float_sicuro(r.get('distance'), 0.0) / 1000.0, 2)
+                    nome = r.get('activityName') or 'Corsa'
+                    run_options[f"{d_str} - {nome} ({km} km)"] = r
+
+                selected_label = st.selectbox("Seleziona una corsa:", list(run_options.keys()))
+                selected_run = run_options[selected_label]
+
+                passo_display = format_passo(selected_run.get('averageSpeed')).replace(" min", "")
+                col1, col2, col3, col4 = st.columns(4)
+                col1.metric("Distanza", f"{round(to_float_sicuro(selected_run.get('distance'), 0.0)/1000.0, 2)} km")
+                col2.metric("Passo", passo_display)
+                col3.metric("FC Media", f"{selected_run.get('averageHR') if selected_run.get('averageHR') is not None else 'N/D'} bpm")
+                col4.metric("Calorie", f"{selected_run.get('calories') if selected_run.get('calories') is not None else 'N/D'} kcal")
+
+                if st.button("Analizza questa corsa", type="secondary"):
+                    with st.spinner("Analisi della corsa in corso..."):
+                        garmin = get_garmin_client()
+                        dati_json = get_clean_run_data(
+                            garmin, selected_run, runs,
+                            giornata_conclusa=False
+                        )
+                        st.session_state['dati_json_correnti'] = dati_json
+                        st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
+                        st.session_state['risposta_domanda'] = None
+                        st.rerun()
+
+        # =========================================================
+        # 6. HUAWEI MANUALE (OPZIONALE)
+        # =========================================================
+        with st.container(border=True):
+            st.markdown(
+                f'<div class="huawei-panel-marker"></div>'
+                f'<div class="panel-header-row">'
+                f'<span class="panel-title-huawei">Huawei Manuale (Opzionale)</span>'
+                f'<span class="panel-pill-huawei">{"HW: " + str(calorie_hw_eff) + " kcal • Stress HW: " + (str(stress_hw_ultimo_val) if stress_hw_ultimo_val is not None else "—") if hw_attivo else "Nessun dato Huawei oggi"}</span>'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+            with st.form("form_solo_huawei", clear_on_submit=False):
+                c_hw1, c_hw2 = st.columns(2)
+                with c_hw1:
+                    in_calorie_hw = st.number_input(
+                        "Calorie Huawei (kcal)",
+                        min_value=0,
+                        max_value=15000,
+                        value=calorie_hw_eff,
+                        step=1,
+                        key="input_calorie_solo_huawei"
+                    )
+                with c_hw2:
+                    in_stress_hw = st.number_input(
+                        "Stress Huawei (1-100)",
+                        min_value=1,
+                        max_value=100,
+                        value=stress_hw_input_default,
+                        step=1,
+                        key="input_stress_solo_huawei"
+                    )
+                includi_stress_hw = st.checkbox(
+                    "Registra stress Huawei",
+                    value=bool(hw_attivo and stress_hw_ultimo_val is not None)
+                )
+                salva_hw = st.form_submit_button("Salva Dati Huawei", type="primary")
+
+            if salva_hw:
+                cal_da_salvare = int(in_calorie_hw) if int(in_calorie_hw) > 0 else None
+                stress_da_salvare = int(in_stress_hw) if includi_stress_hw else None
+                dati_salvati = salva_solo_dati_huawei(calorie=cal_da_salvare, stress=stress_da_salvare)
+                aggiorna_analisi_dopo_inserimento("Registro dati Huawei e ricalcolo analisi...")
+                st.session_state["messaggio_aggiornamento"] = (
+                    f"Dati Huawei salvati alle {dati_salvati['aggiornato_alle_huawei']}: "
+                    f"{str(cal_da_salvare) + ' kcal' if cal_da_salvare else 'senza calorie HW'}"
+                    f"{' • Stress HW ' + str(stress_da_salvare) if stress_da_salvare is not None else ''}."
+                )
+                st.rerun()
+
+        # =========================================================
         # 7. VINO & CENA
         # =========================================================
         vino_badge_txt = f"Vino: {vino_pranzo_default}P+{vino_cena_default}C"
@@ -3678,6 +3665,62 @@ def avvia_app():
         if st.session_state.get('risposta_domanda'):
             with st.container(border=True):
                 st.markdown(st.session_state['risposta_domanda'])
+
+        # =========================================================
+        # 9. PREVISIONE CHIUSURA GIORNATA + TASTI IN FONDO
+        # =========================================================
+        if is_notte_curr:
+            ora_cl_msg = st.session_state.get('ora_chiusura_giornata') or ""
+            domani_str_rif = (now_it.date() + timedelta(days=1)).isoformat()
+            prev_chiusura = st.session_state.get("previsione_chiusura_corrente") or {}
+            prev_map_all = carica_previsioni_peso()
+            prev_domani_obj = prev_chiusura if prev_chiusura.get("data_bersaglio") == domani_str_rif else (prev_map_all.get(domani_str_rif) or {})
+            peso_prev_dom = to_float_sicuro(prev_domani_obj.get("peso_previsto_kg"), None)
+
+            if peso_prev_dom is not None:
+                stringa_prev_chiusura = (
+                    f"Chiusura giornata alle {ora_cl_msg} — Previsione peso per domani ({domani_str_rif}): "
+                    f"{peso_prev_dom:.2f} kg"
+                )
+            else:
+                stringa_prev_chiusura = (
+                    f"Chiusura giornata alle {ora_cl_msg} — Previsione peso per domani ({domani_str_rif}): non disponibile"
+                )
+
+            st.markdown(
+                f'<div class="box-chiusura-previsione">{stringa_prev_chiusura}</div>',
+                unsafe_allow_html=True
+            )
+
+        col_fg1, col_fg2 = st.columns(2)
+        with col_fg1:
+            if st.button(
+                "Chiudi Giornata",
+                type="primary" if not is_notte_curr else "secondary",
+                key="btn_chiudi_giornata_fondo"
+            ):
+                with st.spinner("Chiudo la giornata (ora a letto) e calcolo il peso previsto per domattina..."):
+                    try:
+                        chiudi_giornata_ora()
+                        st.rerun()
+                    except Exception as e:
+                        st.session_state['giornata_conclusa'] = False
+                        st.session_state['ora_chiusura_giornata'] = None
+                        st.error(f"Errore nella chiusura serale: {e}")
+        with col_fg2:
+            if st.button(
+                "Annulla Giornata",
+                type="primary" if is_notte_curr else "secondary",
+                key="btn_annulla_giornata_fondo"
+            ):
+                if is_notte_curr:
+                    try:
+                        annulla_fine_giornata()
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Errore nell'annullamento fine giornata: {e}")
+                else:
+                    st.info("La giornata non è attualmente chiusa.")
 
     except Exception as e:
         st.error(f"Errore imprevisto nell'app: {e}")
