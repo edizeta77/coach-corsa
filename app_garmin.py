@@ -58,6 +58,20 @@ st.markdown("""
     opacity: 1 !important;
 }
 
+/* Dimensioni metriche e numeri proporzionate al layout */
+[data-testid="stMetricValue"] {
+    font-size: 16px !important;
+    font-weight: 800 !important;
+    line-height: 1.25 !important;
+    color: #0f172a !important;
+}
+[data-testid="stMetricLabel"] {
+    font-size: 11px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    color: #475569 !important;
+}
+
 .hero-banner {
     background: linear-gradient(135deg, #0f172a 0%, #065f46 62%, #0d9488 100%);
     color: #ffffff !important;
@@ -68,7 +82,7 @@ st.markdown("""
     box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
 }
 .hero-title {
-    font-size: 24px;
+    font-size: 22px;
     font-weight: 800;
     margin: 0;
     letter-spacing: -0.4px;
@@ -146,6 +160,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.garmin-panel-marker) {
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.garmin-panel-marker) [data-testid="stForm"] {
     background-color: #ffffff !important;
     border: 1px solid #d1fae5 !important;
+    padding: 12px 14px !important;
 }
 
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) {
@@ -156,6 +171,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) {
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-testid="stForm"] {
     background-color: #ffffff !important;
     border: 1px solid #e0f2fe !important;
+    padding: 12px 14px !important;
 }
 
 .panel-header-row {
@@ -169,29 +185,29 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     border-bottom: 1px solid #e2e8f0;
 }
 .panel-title-garmin {
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 800;
     color: #065f46 !important;
 }
 .panel-pill-garmin {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     color: #065f46 !important;
     background-color: #d1fae5;
-    padding: 4px 11px;
+    padding: 3px 10px;
     border-radius: 999px;
 }
 .panel-title-huawei {
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 800;
     color: #0369a1 !important;
 }
 .panel-pill-huawei {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     color: #0369a1 !important;
     background-color: #e0f2fe;
-    padding: 4px 11px;
+    padding: 3px 10px;
     border-radius: 999px;
 }
 
@@ -216,12 +232,12 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     color: #0f172a !important;
 }
 .alert-recupero-titolo {
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 800;
     margin-bottom: 4px;
 }
 .alert-recupero-testo {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
     line-height: 1.45;
     color: #1e293b !important;
@@ -235,7 +251,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     padding: 13px 16px;
     margin-top: 16px;
     margin-bottom: 10px;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 700;
     color: #0f172a !important;
 }
@@ -245,8 +261,8 @@ div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
     border-radius: 999px;
     font-weight: 700;
-    font-size: 13.5px;
-    padding: 0.62rem 1.1rem;
+    font-size: 13px;
+    padding: 0.56rem 1rem;
     background-color: #065f46 !important;
     color: #ffffff !important;
     border: 1px solid #044e3a !important;
@@ -316,7 +332,7 @@ div.stButton > button[kind="secondary"] * {
     background: #ffffff !important;
     border: 1px solid #e2e8f0;
     border-radius: 18px;
-    padding: 16px 18px;
+    padding: 15px 16px;
     margin-top: 10px;
     margin-bottom: 14px;
     box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
@@ -327,17 +343,17 @@ div.stButton > button[kind="secondary"] * {
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 11px;
 }
 .counter-title {
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 800;
     color: #0f172a !important;
 }
 .counter-pill {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
-    padding: 4px 12px;
+    padding: 3px 11px;
     border-radius: 999px;
 }
 .counter-grid {
@@ -355,7 +371,7 @@ div.stButton > button[kind="secondary"] * {
     background-color: #f8fafc !important;
     border: 1px solid #e2e8f0;
     border-radius: 14px;
-    padding: 11px 12px;
+    padding: 10px 11px;
     text-align: center;
 }
 .counter-tile-label {
@@ -365,7 +381,7 @@ div.stButton > button[kind="secondary"] * {
     margin-bottom: 3px;
 }
 .counter-tile-val {
-    font-size: 18px;
+    font-size: 15.5px;
     font-weight: 800;
     color: #0f172a !important;
 }
@@ -376,7 +392,7 @@ div.stButton > button[kind="secondary"] * {
     margin-top: 2px;
 }
 .counter-formula {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #334155 !important;
     background-color: #f8fafc !important;
@@ -402,10 +418,10 @@ div[data-testid="stHorizontalBlock"]:has(.kpi-equal-row) > [data-testid="column"
 .kpi-card-equal {
     background-color: #ffffff;
     border-radius: 16px;
-    padding: 14px 16px;
+    padding: 13px 15px;
     flex: 1 1 auto;
     height: 100%;
-    min-height: 118px;
+    min-height: 112px;
     box-sizing: border-box;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
     display: flex;
@@ -2734,10 +2750,10 @@ def render_led(titolo, colore, descrizione):
     box = (
         f'<div class="kpi-card-equal" style="border:1.5px solid {bordo};">'
         f'<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">'
-        f'<div style="width:15px;height:15px;min-width:15px;border-radius:50%;background-color:{luce};"></div>'
-        f'<b style="color:#0f172a;font-size:14px;">{titolo}</b>'
+        f'<div style="width:14px;height:14px;min-width:14px;border-radius:50%;background-color:{luce};"></div>'
+        f'<b style="color:#0f172a;font-size:13.5px;">{titolo}</b>'
         f'</div>'
-        f'<span style="font-size:12.5px;font-weight:500;color:#334155;line-height:1.35;">{descrizione}</span>'
+        f'<span style="font-size:12px;font-weight:500;color:#334155;line-height:1.35;">{descrizione}</span>'
         f'</div>'
     )
     st.markdown(box, unsafe_allow_html=True)
@@ -2754,14 +2770,14 @@ def render_batteria_stress(colore, livello_perc, descrizione):
         f'<div class="kpi-card-equal" style="border:1.5px solid {bordo};">'
         f'<div>'
         f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
-        f'<b style="color:#0f172a;font-size:14px;">Energia &amp; Stress</b>'
-        f'<span style="font-size:12px;font-weight:800;color:{luce};">{livello_perc}</span></div>'
+        f'<b style="color:#0f172a;font-size:13.5px;">Energia &amp; Stress</b>'
+        f'<span style="font-size:11.5px;font-weight:800;color:{luce};">{livello_perc}</span></div>'
         f'<div style="display:flex;align-items:center;margin-bottom:8px;">'
-        f'<div style="width:100%;height:15px;border:1.5px solid #0f172a;border-radius:6px;padding:2px;background-color:#f1f5f9;">'
+        f'<div style="width:100%;height:14px;border:1.5px solid #0f172a;border-radius:6px;padding:2px;background-color:#f1f5f9;">'
         f'<div style="width:{livello_perc};height:100%;background-color:{luce};border-radius:3px;"></div></div>'
         f'<div style="width:4px;height:8px;background-color:#0f172a;border-radius:0 2px 2px 0;margin-left:1px;"></div></div>'
         f'</div>'
-        f'<span style="font-size:12.5px;font-weight:500;color:#334155;line-height:1.35;">{descrizione}</span>'
+        f'<span style="font-size:12px;font-weight:500;color:#334155;line-height:1.35;">{descrizione}</span>'
         f'</div>'
     )
     st.markdown(box, unsafe_allow_html=True)
@@ -3185,6 +3201,7 @@ def avvia_app():
         quadro_stress_oggi = calcola_quadro_stress_cronologico(st.session_state.get("salute_oggi"), huawei_oggi)
         stress_gm_val = quadro_stress_oggi.get("stress_garmin_valore")
         stress_hw_ultimo_val = quadro_stress_oggi.get("stress_huawei_ultimo") if hw_attivo else None
+        bb_reale = get_body_battery_attiva(st.session_state.get('salute_oggi'))
 
         storico_misure = carica_misure()
         ultima_misura = storico_misure[0] if storico_misure and isinstance(storico_misure[0], dict) else {}
@@ -3390,7 +3407,6 @@ def avvia_app():
         _, led_all, _, box_post_corsa, testo = estrai_led_e_testo(
             st.session_state.get('ultima_analisi') or ""
         )
-        bb_reale = get_body_battery_attiva(st.session_state.get('salute_oggi'))
         col_stress_reale, perc_stress_reale, desc_stress_reale = calcola_stato_stress_energia_reale(
             quadro_stress_oggi, bb_reale
         )
@@ -3455,22 +3471,25 @@ def avvia_app():
         )
 
         # =========================================================
-        # 5. GARMIN CONNECT (COMPATTO COME HUAWEI)
+        # 5. GARMIN CONNECT (CON BATTERY E NUMERI PROPORZIONATI)
         # =========================================================
+        bb_pill_txt = f"{bb_reale}%" if bb_reale is not None else "—"
         with st.container(border=True):
             st.markdown(
                 f'<div class="garmin-panel-marker"></div>'
                 f'<div class="panel-header-row">'
                 f'<span class="panel-title-garmin">Garmin Connect</span>'
-                f'<span class="panel-pill-garmin">Attive: {calorie_garmin_oggi} kcal • Stress GM: {stress_gm_val if stress_gm_val is not None else "—"}</span>'
+                f'<span class="panel-pill-garmin">Attive: {calorie_garmin_oggi} kcal • Battery: {bb_pill_txt} • Stress GM: {stress_gm_val if stress_gm_val is not None else "—"}</span>'
                 f'</div>',
                 unsafe_allow_html=True
             )
             with st.form("form_garmin_compatto", clear_on_submit=False):
-                g_c1, g_c2 = st.columns(2)
+                g_c1, g_c2, g_c3 = st.columns(3)
                 with g_c1:
                     st.metric("Calorie Attive GM", f"{calorie_garmin_oggi} kcal")
                 with g_c2:
+                    st.metric("Body Battery", bb_pill_txt)
+                with g_c3:
                     st.metric("Stress GM", f"{stress_gm_val if stress_gm_val is not None else 'N/D'}")
 
                 col_gm1, col_gm2 = st.columns(2)
