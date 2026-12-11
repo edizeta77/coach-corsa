@@ -21,9 +21,16 @@ st.markdown("""
     opacity: 1 !important;
 }
 .block-container {
-    padding-top: 1.2rem !important;
-    padding-bottom: 3rem !important;
-    max-width: 780px !important;
+    padding-top: 1rem !important;
+    padding-bottom: 3.5rem !important;
+    max-width: 820px !important;
+}
+@media (max-width: 768px) {
+    .block-container {
+        padding-left: 0.85rem !important;
+        padding-right: 0.85rem !important;
+        padding-top: 0.75rem !important;
+    }
 }
 [data-testid="stMarkdownContainer"],
 [data-testid="stMarkdownContainer"] p,
@@ -65,7 +72,7 @@ st.markdown("""
     color: #0f172a !important;
 }
 [data-testid="stMetricLabel"] {
-    font-size: 11px !important;
+    font-size: 11.5px !important;
     font-weight: 700 !important;
     line-height: 1.2 !important;
     color: #475569 !important;
@@ -75,13 +82,13 @@ st.markdown("""
     background: linear-gradient(135deg, #0f172a 0%, #065f46 62%, #0d9488 100%);
     color: #ffffff !important;
     border-radius: 22px;
-    padding: 22px 24px;
-    margin-bottom: 16px;
+    padding: 20px 22px;
+    margin-bottom: 14px;
     border: 1px solid rgba(255,255,255,0.12);
     box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
 }
 .hero-title {
-    font-size: 22px;
+    font-size: 21px;
     font-weight: 800;
     margin: 0;
     letter-spacing: -0.4px;
@@ -104,8 +111,8 @@ st.markdown("""
     border: 1px solid #e2e8f0;
     border-left: 5px solid #059669;
     border-radius: 16px;
-    padding: 12px 16px;
-    margin-top: 18px;
+    padding: 12px 15px;
+    margin-top: 16px;
     margin-bottom: 10px;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
@@ -118,7 +125,7 @@ st.markdown("""
     color: #0f172a !important;
 }
 .sec-meta {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     color: #065f46 !important;
     background-color: #ecfdf5;
@@ -127,7 +134,7 @@ st.markdown("""
     border-radius: 999px;
 }
 .sec-meta-neutral {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
     color: #334155 !important;
     background-color: #f1f5f9;
@@ -140,7 +147,7 @@ st.markdown("""
     background-color: #ffffff !important;
     border: 1px solid #e2e8f0 !important;
     border-radius: 18px !important;
-    padding: 16px 18px !important;
+    padding: 15px 16px !important;
     margin-bottom: 12px !important;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04) !important;
 }
@@ -170,6 +177,17 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) {
 div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-testid="stForm"] {
     background-color: #ffffff !important;
     border: 1px solid #e0f2fe !important;
+    padding: 12px 14px !important;
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.vino-panel-marker) {
+    background-color: #fffaf7 !important;
+    border: 1.5px solid #fed7aa !important;
+    margin-bottom: 12px !important;
+}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(.vino-panel-marker) [data-testid="stForm"] {
+    background-color: #ffffff !important;
+    border: 1px solid #ffedd5 !important;
     padding: 12px 14px !important;
 }
 
@@ -209,13 +227,26 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     padding: 3px 10px;
     border-radius: 999px;
 }
+.panel-title-vino {
+    font-size: 14.5px;
+    font-weight: 800;
+    color: #9a3412 !important;
+}
+.panel-pill-vino {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #9a3412 !important;
+    background-color: #ffedd5;
+    padding: 3px 10px;
+    border-radius: 999px;
+}
 
 .alert-recupero-rosso {
     background-color: #fef2f2 !important;
     border: 1.5px solid #fca5a5 !important;
     border-left: 6px solid #dc2626 !important;
     border-radius: 16px;
-    padding: 13px 16px;
+    padding: 13px 15px;
     margin-top: 8px;
     margin-bottom: 12px;
     color: #0f172a !important;
@@ -225,7 +256,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     border: 1.5px solid #fcd34d !important;
     border-left: 6px solid #d97706 !important;
     border-radius: 16px;
-    padding: 13px 16px;
+    padding: 13px 15px;
     margin-top: 8px;
     margin-bottom: 12px;
     color: #0f172a !important;
@@ -247,7 +278,7 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
     border: 1.5px solid #6ee7b7;
     border-left: 6px solid #065f46;
     border-radius: 16px;
-    padding: 13px 16px;
+    padding: 13px 15px;
     margin-top: 16px;
     margin-bottom: 10px;
     font-size: 13px;
@@ -258,10 +289,11 @@ div[data-testid="stVerticalBlockBorderWrapper"]:has(.huawei-panel-marker) [data-
 div.stButton > button,
 div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
+    min-height: 46px;
     border-radius: 999px;
     font-weight: 700;
-    font-size: 13px;
-    padding: 0.56rem 1rem;
+    font-size: 13.5px;
+    padding: 0.62rem 1.05rem;
     background-color: #065f46 !important;
     color: #ffffff !important;
     border: 1px solid #044e3a !important;
@@ -309,7 +341,7 @@ div.stButton > button[kind="secondary"] * {
     border: 1px solid #e2e8f0;
     border-left: 5px solid #0d9488;
     border-radius: 14px;
-    padding: 11px 15px;
+    padding: 11px 14px;
     font-weight: 600;
     font-size: 12.5px;
     margin-top: 8px;
@@ -321,7 +353,7 @@ div.stButton > button[kind="secondary"] * {
     border: 1.5px solid #6ee7b7;
     border-left: 6px solid #059669;
     border-radius: 16px;
-    padding: 13px 16px;
+    padding: 13px 15px;
     margin-top: 10px;
     margin-bottom: 12px;
     color: #0f172a !important;
@@ -380,7 +412,7 @@ div.stButton > button[kind="secondary"] * {
     margin-bottom: 3px;
 }
 .counter-tile-val {
-    font-size: 15.5px;
+    font-size: 16px;
     font-weight: 800;
     color: #0f172a !important;
 }
@@ -417,15 +449,24 @@ div[data-testid="stHorizontalBlock"]:has(.kpi-equal-row) > [data-testid="column"
 .kpi-card-equal {
     background-color: #ffffff;
     border-radius: 16px;
-    padding: 13px 15px;
+    padding: 12px 14px;
     flex: 1 1 auto;
     height: 100%;
-    min-height: 112px;
+    min-height: 108px;
     box-sizing: border-box;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
+}
+@media (max-width: 640px) {
+    div[data-testid="stHorizontalBlock"]:has(.kpi-equal-row) {
+        flex-direction: column !important;
+        gap: 8px !important;
+    }
+    .kpi-card-equal {
+        min-height: 84px !important;
+    }
 }
 </style>
 """, unsafe_allow_html=True)
@@ -447,7 +488,7 @@ def verifica_accesso():
 
     st.markdown(
         '<div class="hero-banner"><div class="hero-title">Il mio diario atletico</div>'
-        '<div class="hero-sub">Accesso riservato</div></div>',
+        '<div class="hero-sub">Accesso riservato • Smartphone &amp; Tablet</div></div>',
         unsafe_allow_html=True
     )
     with st.form("form_login", clear_on_submit=False):
@@ -3254,12 +3295,12 @@ def avvia_app():
         )
 
         # =========================================================
-        # 1. INSERIMENTO DATI (OBIETTIVO DEFICIT)
+        # 1. INSERIMENTO DEFICIT
         # =========================================================
         st.markdown(
             f'<div class="sec-head sec-head-input">'
             f'<span class="sec-title">Inserimento Dati</span>'
-            f'<span class="sec-meta-neutral">Deficit {deficit_attuale} kcal</span>'
+            f'<span class="sec-meta-neutral">Deficit {deficit_attuale} kcal • Tetto 1600</span>'
             f'</div>',
             unsafe_allow_html=True
         )
@@ -3295,7 +3336,7 @@ def avvia_app():
             unsafe_allow_html=True
         )
         with st.form("form_peso_misure_unificato", clear_on_submit=False):
-            c_pm1, c_pm2, c_pm3, c_pm4 = st.columns(4)
+            c_pm1, c_pm2, c_pm3 = st.columns(3)
             with c_pm1:
                 in_peso_uni = st.number_input(
                     "Peso (kg)", min_value=40.0, max_value=150.0,
@@ -3311,13 +3352,13 @@ def avvia_app():
                     "Vita (cm)", min_value=0.0, max_value=160.0,
                     value=vita_reale if vita_reale is not None else 0.0, step=0.1, format="%.2f"
                 )
+
+            c_pm4, c_pm5, c_pm6 = st.columns(3)
             with c_pm4:
                 in_collo_uni = st.number_input(
                     "Collo (cm)", min_value=0.0, max_value=60.0,
                     value=collo_reale if collo_reale is not None else 0.0, step=0.1, format="%.2f"
                 )
-
-            c_pm5, c_pm6 = st.columns(2)
             with c_pm5:
                 in_coscia_uni = st.number_input(
                     "Coscia (cm)", min_value=0.0, max_value=120.0,
@@ -3369,7 +3410,100 @@ def avvia_app():
         if parti_confronto:
             st.caption(" • ".join(parti_confronto))
 
-        with st.expander("Storico, grafici, apprendimento stress-peso e backup misure", expanded=False):
+        # =========================================================
+        # 3. HUAWEI MANUALE (SUBITO SOTTO PESO & GIROVITA)
+        # =========================================================
+        with st.container(border=True):
+            st.markdown(
+                f'<div class="huawei-panel-marker"></div>'
+                f'<div class="panel-header-row">'
+                f'<span class="panel-title-huawei">Huawei Manuale (Opzionale)</span>'
+                f'<span class="panel-pill-huawei">{"HW: " + str(calorie_hw_eff) + " kcal • Stress HW: " + (str(stress_hw_ultimo_val) if stress_hw_ultimo_val is not None else "-") if hw_attivo else "Nessun dato Huawei oggi"}</span>'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+            with st.form("form_solo_huawei", clear_on_submit=False):
+                c_hw1, c_hw2 = st.columns(2)
+                with c_hw1:
+                    in_calorie_hw = st.number_input(
+                        "Calorie Huawei (kcal)",
+                        min_value=0,
+                        max_value=15000,
+                        value=calorie_hw_eff,
+                        step=1,
+                        key="input_calorie_solo_huawei"
+                    )
+                with c_hw2:
+                    in_stress_hw = st.number_input(
+                        "Stress Huawei (1-100)",
+                        min_value=1,
+                        max_value=100,
+                        value=stress_hw_input_default,
+                        step=1,
+                        key="input_stress_solo_huawei"
+                    )
+                includi_stress_hw = st.checkbox(
+                    "Registra stress Huawei",
+                    value=bool(hw_attivo and stress_hw_ultimo_val is not None)
+                )
+                salva_hw = st.form_submit_button("Salva Dati Huawei", type="primary")
+
+            if salva_hw:
+                cal_da_salvare = int(in_calorie_hw) if int(in_calorie_hw) > 0 else None
+                stress_da_salvare = int(in_stress_hw) if includi_stress_hw else None
+                dati_salvati = salva_solo_dati_huawei(calorie=cal_da_salvare, stress=stress_da_salvare)
+                aggiorna_analisi_dopo_inserimento("Registro dati Huawei e ricalcolo analisi...")
+                st.session_state["messaggio_aggiornamento"] = (
+                    f"Dati Huawei salvati alle {dati_salvati['aggiornato_alle_huawei']}: "
+                    f"{str(cal_da_salvare) + ' kcal' if cal_da_salvare else 'senza calorie HW'}"
+                    f"{' • Stress HW ' + str(stress_da_salvare) if stress_da_salvare is not None else ''}."
+                )
+                st.rerun()
+
+        # =========================================================
+        # 4. VINO (SUBITO SOTTO HUAWEI)
+        # =========================================================
+        vino_badge_txt = f"Vino: {vino_pranzo_default}P+{vino_cena_default}C ({(vino_pranzo_default + vino_cena_default) * KCAL_PER_BICCHIERE_VINO} kcal)"
+        with st.container(border=True):
+            st.markdown(
+                f'<div class="vino-panel-marker"></div>'
+                f'<div class="panel-header-row">'
+                f'<span class="panel-title-vino">Vino</span>'
+                f'<span class="panel-pill-vino">{vino_badge_txt}</span>'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+            with st.form("form_solo_vino", clear_on_submit=False):
+                c_v1, c_v2 = st.columns(2)
+                with c_v1:
+                    in_vino_pranzo = st.number_input(
+                        "Vino pranzo (bicch.)",
+                        min_value=0,
+                        max_value=10,
+                        value=vino_pranzo_default,
+                        step=1,
+                        key="input_vino_pranzo_indip"
+                    )
+                with c_v2:
+                    in_vino_cena = st.number_input(
+                        "Vino cena (bicch.)",
+                        min_value=0,
+                        max_value=10,
+                        value=vino_cena_default,
+                        step=1,
+                        key="input_vino_cena_indip"
+                    )
+                salva_vino = st.form_submit_button("Salva Bicchieri di Vino", type="primary")
+
+            if salva_vino:
+                salva_solo_vino(vino_pranzo=in_vino_pranzo, vino_cena=in_vino_cena)
+                aggiorna_analisi_dopo_inserimento("Aggiorno conteggio vino senza toccare lo stress...")
+                st.session_state["messaggio_aggiornamento"] = (
+                    f"Vino aggiornato: {int(in_vino_pranzo)} pranzo + {int(in_vino_cena)} cena."
+                )
+                st.rerun()
+
+        with st.expander("Storico misure, grafici, apprendimento stress-peso e backup", expanded=False):
             st.caption("Stima massa grassa indicativa basata su BMI, eta (49 anni) e sesso (166 cm).")
             if modello_stress_peso.get("campioni_verificati", 0) > 0:
                 st.info(modello_stress_peso.get("sintesi_apprendimento", ""))
@@ -3429,7 +3563,7 @@ def avvia_app():
                     st.error("File non valido.")
 
         # =========================================================
-        # 3. INDICATORI & ANALISI COACH
+        # 5. INDICATORI & ANALISI COACH
         # =========================================================
         if is_notte_curr:
             pasto_badge = "Giornata chiusa"
@@ -3504,7 +3638,7 @@ def avvia_app():
                 st.markdown(testo)
 
         # =========================================================
-        # 4. BILANCIO CALORIE & OBIETTIVO
+        # 6. BILANCIO CALORIE & OBIETTIVO
         # =========================================================
         render_contatore_dinamico(
             deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
@@ -3513,7 +3647,7 @@ def avvia_app():
         )
 
         # =========================================================
-        # 5. GARMIN CONNECT
+        # 7. GARMIN CONNECT
         # =========================================================
         bb_pill_txt = f"{bb_reale}%" if bb_reale is not None else "-"
         with st.container(border=True):
@@ -3595,97 +3729,6 @@ def avvia_app():
                         st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
                         st.session_state['risposta_domanda'] = None
                         st.rerun()
-
-        # =========================================================
-        # 6. HUAWEI MANUALE (OPZIONALE)
-        # =========================================================
-        with st.container(border=True):
-            st.markdown(
-                f'<div class="huawei-panel-marker"></div>'
-                f'<div class="panel-header-row">'
-                f'<span class="panel-title-huawei">Huawei Manuale (Opzionale)</span>'
-                f'<span class="panel-pill-huawei">{"HW: " + str(calorie_hw_eff) + " kcal • Stress HW: " + (str(stress_hw_ultimo_val) if stress_hw_ultimo_val is not None else "-") if hw_attivo else "Nessun dato Huawei oggi"}</span>'
-                f'</div>',
-                unsafe_allow_html=True
-            )
-            with st.form("form_solo_huawei", clear_on_submit=False):
-                c_hw1, c_hw2 = st.columns(2)
-                with c_hw1:
-                    in_calorie_hw = st.number_input(
-                        "Calorie Huawei (kcal)",
-                        min_value=0,
-                        max_value=15000,
-                        value=calorie_hw_eff,
-                        step=1,
-                        key="input_calorie_solo_huawei"
-                    )
-                with c_hw2:
-                    in_stress_hw = st.number_input(
-                        "Stress Huawei (1-100)",
-                        min_value=1,
-                        max_value=100,
-                        value=stress_hw_input_default,
-                        step=1,
-                        key="input_stress_solo_huawei"
-                    )
-                includi_stress_hw = st.checkbox(
-                    "Registra stress Huawei",
-                    value=bool(hw_attivo and stress_hw_ultimo_val is not None)
-                )
-                salva_hw = st.form_submit_button("Salva Dati Huawei", type="primary")
-
-            if salva_hw:
-                cal_da_salvare = int(in_calorie_hw) if int(in_calorie_hw) > 0 else None
-                stress_da_salvare = int(in_stress_hw) if includi_stress_hw else None
-                dati_salvati = salva_solo_dati_huawei(calorie=cal_da_salvare, stress=stress_da_salvare)
-                aggiorna_analisi_dopo_inserimento("Registro dati Huawei e ricalcolo analisi...")
-                st.session_state["messaggio_aggiornamento"] = (
-                    f"Dati Huawei salvati alle {dati_salvati['aggiornato_alle_huawei']}: "
-                    f"{str(cal_da_salvare) + ' kcal' if cal_da_salvare else 'senza calorie HW'}"
-                    f"{' • Stress HW ' + str(stress_da_salvare) if stress_da_salvare is not None else ''}."
-                )
-                st.rerun()
-
-        # =========================================================
-        # 7. VINO
-        # =========================================================
-        vino_badge_txt = f"Vino: {vino_pranzo_default}P+{vino_cena_default}C"
-        st.markdown(
-            f'<div class="sec-head sec-head-input">'
-            f'<span class="sec-title">Vino</span>'
-            f'<span class="sec-meta-neutral">{vino_badge_txt}</span>'
-            f'</div>',
-            unsafe_allow_html=True
-        )
-        with st.form("form_solo_vino", clear_on_submit=False):
-            c_v1, c_v2 = st.columns(2)
-            with c_v1:
-                in_vino_pranzo = st.number_input(
-                    "Vino pranzo (bicch.)",
-                    min_value=0,
-                    max_value=10,
-                    value=vino_pranzo_default,
-                    step=1,
-                    key="input_vino_pranzo_indip"
-                )
-            with c_v2:
-                in_vino_cena = st.number_input(
-                    "Vino cena (bicch.)",
-                    min_value=0,
-                    max_value=10,
-                    value=vino_cena_default,
-                    step=1,
-                    key="input_vino_cena_indip"
-                )
-            salva_vino = st.form_submit_button("Salva Bicchieri di Vino", type="primary")
-
-        if salva_vino:
-            salva_solo_vino(vino_pranzo=in_vino_pranzo, vino_cena=in_vino_cena)
-            aggiorna_analisi_dopo_inserimento("Aggiorno conteggio vino senza toccare lo stress...")
-            st.session_state["messaggio_aggiornamento"] = (
-                f"Vino aggiornato: {int(in_vino_pranzo)} pranzo + {int(in_vino_cena)} cena."
-            )
-            st.rerun()
 
         # =========================================================
         # 8. CHIEDI AL COACH
