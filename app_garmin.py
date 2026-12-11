@@ -3503,151 +3503,8 @@ def avvia_app():
                 )
                 st.rerun()
 
-        with st.expander("Storico misure, grafici, apprendimento stress-peso e backup", expanded=False):
-            st.caption("Stima massa grassa indicativa basata su BMI, eta (49 anni) e sesso (166 cm).")
-            if modello_stress_peso.get("campioni_verificati", 0) > 0:
-                st.info(modello_stress_peso.get("sintesi_apprendimento", ""))
-                if modello_stress_peso.get("storico_recente_stress_peso"):
-                    st.markdown("**Ultime verifiche sera -> mattino:**")
-                    st.dataframe(modello_stress_peso["storico_recente_stress_peso"], use_container_width=True)
-            if storico_misure:
-                if len(storico_misure) >= 2:
-                    dati_peso = {
-                        m.get("data"): m.get("peso_kg")
-                        for m in sorted(storico_misure, key=lambda x: x.get("data", ""))
-                        if m.get("data") and m.get("peso_kg") is not None
-                    }
-                    if dati_peso:
-                        st.markdown("**Peso (kg):**")
-                        st.line_chart(dati_peso)
-
-                    dati_addome = {
-                        m.get("data"): m.get("addome_cm")
-                        for m in sorted(storico_misure, key=lambda x: x.get("data", ""))
-                        if m.get("data") and m.get("addome_cm") is not None
-                    }
-                    if len(dati_addome) >= 2:
-                        st.markdown("**Addome (cm):**")
-                        st.line_chart(dati_addome)
-
-                st.dataframe(storico_misure[:10], use_container_width=True)
-                st.download_button(
-                    label="Scarica misure.json",
-                    data=json.dumps(storico_misure, indent=2, ensure_ascii=False),
-                    file_name="misure.json",
-                    mime="application/json"
-                )
-            else:
-                st.caption("Nessuna misurazione salvata finora.")
-
-            file_caricato = st.file_uploader("Ripristina misure.json", type=["json"])
-            if file_caricato is not None:
-                try:
-                    dati_ripristinati = json.load(file_caricato)
-                    if isinstance(dati_ripristinati, list):
-                        dati_ripristinati.sort(key=lambda x: x.get("data", "") if isinstance(x, dict) else "", reverse=True)
-                        st.session_state["storico_misure_mem"] = dati_ripristinati
-                        try:
-                            with open(MISURE_FILE, "w", encoding="utf-8") as f:
-                                json.dump(dati_ripristinati, f, indent=2, ensure_ascii=False)
-                        except Exception:
-                            pass
-                        salva_stato_remoto_gist({"misure": dati_ripristinati})
-                        storico_misure = dati_ripristinati
-                        aggiorna_analisi_dopo_inserimento("Ripristino misure e aggiorno analisi...")
-                        st.session_state["messaggio_aggiornamento"] = "Backup ripristinato."
-                        st.rerun()
-                    else:
-                        st.error("Il file deve contenere una lista di misurazioni.")
-                except Exception:
-                    st.error("File non valido.")
-
         # =========================================================
-        # 5. INDICATORI & ANALISI COACH
-        # =========================================================
-        if is_notte_curr:
-            pasto_badge = "Giornata chiusa"
-        elif min_tot_now < 14 * 60 + 30:
-            pasto_badge = "Focus: Pranzo"
-        else:
-            pasto_badge = "Focus: Cena"
-
-        st.markdown(
-            f'<div class="sec-head">'
-            f'<span class="sec-title">Indicatori &amp; Analisi Coach</span>'
-            f'<span class="sec-meta">{pasto_badge} • Target 75 kg</span>'
-            f'</div>',
-            unsafe_allow_html=True
-        )
-
-        _, led_all, _, box_post_corsa, testo = estrai_led_e_testo(
-            st.session_state.get('ultima_analisi') or ""
-        )
-        col_stress_reale, perc_stress_reale, desc_stress_reale = calcola_stato_stress_energia_reale(
-            quadro_stress_oggi, bb_reale
-        )
-        led_dim = calcola_led_dimagrimento_coerente(
-            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi, quadro_stress_oggi, huawei_oggi
-        )
-        testi_dim = {
-            "VERDE": "In linea su calorie, vino e girovita",
-            "GIALLO": "Attenzione a bilancio calorico, vino o girovita",
-            "ROSSO": "Troppo vino o scostamento netto su girovita/budget"
-        }
-        testi_all = {
-            "VERDE": "Recupero o stimolo adeguato",
-            "GIALLO": "Dosare intensita o curare recupero",
-            "ROSSO": "Fatica elevata, meglio alleggerire"
-        }
-
-        c1, c2, c3 = st.columns(3)
-        with c1:
-            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
-            render_led("Dimagrimento", led_dim, testi_dim[led_dim])
-        with c2:
-            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
-            render_led("Allenamento", led_all, testi_all[led_all])
-        with c3:
-            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
-            render_batteria_stress(col_stress_reale, perc_stress_reale, desc_stress_reale)
-
-        if st.session_state.get('salute_oggi'):
-            s_oggi = st.session_state['salute_oggi']
-            ha_corso = st.session_state.get('corsa_oggi_trovata', False)
-            cal_att = to_int_sicuro(s_oggi.get("calorie_attive"), 0)
-            kcal_v = (vino_pranzo_default + vino_cena_default) * KCAL_PER_BICCHIERE_VINO
-            cal_eff_curr, _, _, _ = calcola_calorie_effettive_giorno(cal_att, calorie_hw_eff, hw_attivo)
-            cnt_oggi = calcola_contatore_calorie_e_deficit(deficit_attuale, cal_eff_curr, kcal_v)
-            riepilogo_txt = (
-                f"{now_it.date().isoformat()} ({now_it.strftime('%H:%M')}) • "
-                f"Caricate: {cnt_oggi['calorie_caricate_totali_kcal']} kcal • "
-                f"Saldo netto: {cnt_oggi['saldo_rispetto_1600_kcal']:+d} • "
-                f"{quadro_stress_oggi['dettaglio_breve']} • "
-                f"Corsa oggi: {'Si' if ha_corso else 'No'}"
-            )
-            st.markdown(f'<div class="badge-info">{riepilogo_txt}</div>', unsafe_allow_html=True)
-
-        if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
-            st.markdown(
-                f'<div class="box-post-corsa"><b>Post-Corsa Oggi:</b><br>{box_post_corsa}</div>',
-                unsafe_allow_html=True
-            )
-
-        if testo:
-            with st.container(border=True):
-                st.markdown(testo)
-
-        # =========================================================
-        # 6. BILANCIO CALORIE & OBIETTIVO
-        # =========================================================
-        render_contatore_dinamico(
-            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
-            hw_attivo=hw_attivo,
-            vino_pranzo=vino_pranzo_default, vino_cena=vino_cena_default
-        )
-
-        # =========================================================
-        # 7. GARMIN CONNECT
+        # 5. GARMIN CONNECT (SUBITO SOTTO INSERIMENTO DATI / VINO)
         # =========================================================
         bb_pill_txt = f"{bb_reale}%" if bb_reale is not None else "-"
         with st.container(border=True):
@@ -3729,6 +3586,149 @@ def avvia_app():
                         st.session_state['ultima_analisi'] = analyze_complete_day(dati_json)
                         st.session_state['risposta_domanda'] = None
                         st.rerun()
+
+        with st.expander("Storico misure, grafici, apprendimento stress-peso e backup", expanded=False):
+            st.caption("Stima massa grassa indicativa basata su BMI, eta (49 anni) e sesso (166 cm).")
+            if modello_stress_peso.get("campioni_verificati", 0) > 0:
+                st.info(modello_stress_peso.get("sintesi_apprendimento", ""))
+                if modello_stress_peso.get("storico_recente_stress_peso"):
+                    st.markdown("**Ultime verifiche sera -> mattino:**")
+                    st.dataframe(modello_stress_peso["storico_recente_stress_peso"], use_container_width=True)
+            if storico_misure:
+                if len(storico_misure) >= 2:
+                    dati_peso = {
+                        m.get("data"): m.get("peso_kg")
+                        for m in sorted(storico_misure, key=lambda x: x.get("data", ""))
+                        if m.get("data") and m.get("peso_kg") is not None
+                    }
+                    if dati_peso:
+                        st.markdown("**Peso (kg):**")
+                        st.line_chart(dati_peso)
+
+                    dati_addome = {
+                        m.get("data"): m.get("addome_cm")
+                        for m in sorted(storico_misure, key=lambda x: x.get("data", ""))
+                        if m.get("data") and m.get("addome_cm") is not None
+                    }
+                    if len(dati_addome) >= 2:
+                        st.markdown("**Addome (cm):**")
+                        st.line_chart(dati_addome)
+
+                st.dataframe(storico_misure[:10], use_container_width=True)
+                st.download_button(
+                    label="Scarica misure.json",
+                    data=json.dumps(storico_misure, indent=2, ensure_ascii=False),
+                    file_name="misure.json",
+                    mime="application/json"
+                )
+            else:
+                st.caption("Nessuna misurazione salvata finora.")
+
+            file_caricato = st.file_uploader("Ripristina misure.json", type=["json"])
+            if file_caricato is not None:
+                try:
+                    dati_ripristinati = json.load(file_caricato)
+                    if isinstance(dati_ripristinati, list):
+                        dati_ripristinati.sort(key=lambda x: x.get("data", "") if isinstance(x, dict) else "", reverse=True)
+                        st.session_state["storico_misure_mem"] = dati_ripristinati
+                        try:
+                            with open(MISURE_FILE, "w", encoding="utf-8") as f:
+                                json.dump(dati_ripristinati, f, indent=2, ensure_ascii=False)
+                        except Exception:
+                            pass
+                        salva_stato_remoto_gist({"misure": dati_ripristinati})
+                        storico_misure = dati_ripristinati
+                        aggiorna_analisi_dopo_inserimento("Ripristino misure e aggiorno analisi...")
+                        st.session_state["messaggio_aggiornamento"] = "Backup ripristinato."
+                        st.rerun()
+                    else:
+                        st.error("Il file deve contenere una lista di misurazioni.")
+                except Exception:
+                    st.error("File non valido.")
+
+        # =========================================================
+        # 6. INDICATORI & ANALISI COACH
+        # =========================================================
+        if is_notte_curr:
+            pasto_badge = "Giornata chiusa"
+        elif min_tot_now < 14 * 60 + 30:
+            pasto_badge = "Focus: Pranzo"
+        else:
+            pasto_badge = "Focus: Cena"
+
+        st.markdown(
+            f'<div class="sec-head">'
+            f'<span class="sec-title">Indicatori &amp; Analisi Coach</span>'
+            f'<span class="sec-meta">{pasto_badge} • Target 75 kg</span>'
+            f'</div>',
+            unsafe_allow_html=True
+        )
+
+        _, led_all, _, box_post_corsa, testo = estrai_led_e_testo(
+            st.session_state.get('ultima_analisi') or ""
+        )
+        col_stress_reale, perc_stress_reale, desc_stress_reale = calcola_stato_stress_energia_reale(
+            quadro_stress_oggi, bb_reale
+        )
+        led_dim = calcola_led_dimagrimento_coerente(
+            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi, quadro_stress_oggi, huawei_oggi
+        )
+        testi_dim = {
+            "VERDE": "In linea su calorie, vino e girovita",
+            "GIALLO": "Attenzione a bilancio calorico, vino o girovita",
+            "ROSSO": "Troppo vino o scostamento netto su girovita/budget"
+        }
+        testi_all = {
+            "VERDE": "Recupero o stimolo adeguato",
+            "GIALLO": "Dosare intensita o curare recupero",
+            "ROSSO": "Fatica elevata, meglio alleggerire"
+        }
+
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
+            render_led("Dimagrimento", led_dim, testi_dim[led_dim])
+        with c2:
+            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
+            render_led("Allenamento", led_all, testi_all[led_all])
+        with c3:
+            st.markdown('<span class="kpi-equal-row"></span>', unsafe_allow_html=True)
+            render_batteria_stress(col_stress_reale, perc_stress_reale, desc_stress_reale)
+
+        if st.session_state.get('salute_oggi'):
+            s_oggi = st.session_state['salute_oggi']
+            ha_corso = st.session_state.get('corsa_oggi_trovata', False)
+            cal_att = to_int_sicuro(s_oggi.get("calorie_attive"), 0)
+            kcal_v = (vino_pranzo_default + vino_cena_default) * KCAL_PER_BICCHIERE_VINO
+            cal_eff_curr, _, _, _ = calcola_calorie_effettive_giorno(cal_att, calorie_hw_eff, hw_attivo)
+            cnt_oggi = calcola_contatore_calorie_e_deficit(deficit_attuale, cal_eff_curr, kcal_v)
+            riepilogo_txt = (
+                f"{now_it.date().isoformat()} ({now_it.strftime('%H:%M')}) • "
+                f"Caricate: {cnt_oggi['calorie_caricate_totali_kcal']} kcal • "
+                f"Saldo netto: {cnt_oggi['saldo_rispetto_1600_kcal']:+d} • "
+                f"{quadro_stress_oggi['dettaglio_breve']} • "
+                f"Corsa oggi: {'Si' if ha_corso else 'No'}"
+            )
+            st.markdown(f'<div class="badge-info">{riepilogo_txt}</div>', unsafe_allow_html=True)
+
+        if box_post_corsa and box_post_corsa.upper() != "NESSUNO":
+            st.markdown(
+                f'<div class="box-post-corsa"><b>Post-Corsa Oggi:</b><br>{box_post_corsa}</div>',
+                unsafe_allow_html=True
+            )
+
+        if testo:
+            with st.container(border=True):
+                st.markdown(testo)
+
+        # =========================================================
+        # 7. BILANCIO CALORIE & OBIETTIVO
+        # =========================================================
+        render_contatore_dinamico(
+            deficit_attuale, calorie_hw_eff, calorie_garmin_oggi,
+            hw_attivo=hw_attivo,
+            vino_pranzo=vino_pranzo_default, vino_cena=vino_cena_default
+        )
 
         # =========================================================
         # 8. CHIEDI AL COACH
