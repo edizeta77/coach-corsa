@@ -1,400 +1,174 @@
-<!DOCTYPE html>
-<html lang="it">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tabella Unica - Peso e Bicchieri di Vino</title>
-  <style>
-    :root {
-      --bg: #f1f5f9;
-      --card: #ffffff;
-      --text: #0f172a;
-      --muted: #64748b;
-      --accent: #0f766e;
-      --accent-hover: #115e59;
-      --row-input: #f0fdfa;
-      --border: #cbd5e1;
-      --ok-bg: #dcfce7;
-      --ok-text: #14532d;
+import json
+from datetime import date
+from pathlib import Path
+import pandas as pd
+import streamlit as st
+
+st.set_page_config(page_title="Registro Giornaliero", layout="wide")
+
+DATA_FILE = Path("registro_giornaliero.json")
+
+
+def load_records() -> dict:
+    if not DATA_FILE.exists():
+        return {}
+    try:
+        content = DATA_FILE.read_text(encoding="utf-8").strip()
+        if not content:
+            return {}
+        data = json.loads(content)
+        return data if isinstance(data, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def save_records(records: dict) -> None:
+    DATA_FILE.write_text(
+        json.dumps(records, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def merge_day_record(existing: dict | None, new_values: dict) -> dict:
+    prev = existing or {
+        "data": new_values["data"],
+        "peso_kg": None,
+        "vino_bicchieri": 0,
+        "calorie_kcal": None,
+        "note": "",
     }
 
-    * {
-      box-sizing: border-box;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    peso_nuovo = new_values["peso_kg"]
+    vino_nuovo = new_values["vino_bicchieri"]
+    kcal_nuove = new_values["calorie_kcal"]
+    nota_nuova = (new_values["note"] or "").strip()
+
+    return {
+        "data": new_values["data"],
+        "peso_kg": peso_nuovo if peso_nuovo is not None else prev.get("peso_kg"),
+        "vino_bicchieri": max(0, int(vino_nuovo if vino_nuovo is not None else prev.get("vino_bicchieri", 0))),
+        "calorie_kcal": kcal_nuove if kcal_nuove is not None else prev.get("calorie_kcal"),
+        "note": nota_nuova if nota_nuova != "" else (prev.get("note") or ""),
     }
 
-    body {
-      margin: 0;
-      padding: 20px;
-      background: var(--bg);
-      color: var(--text);
-    }
 
-    .box {
-      max-width: 1120px;
-      margin: 0 auto;
-      background: var(--card);
-      border-radius: 12px;
-      padding: 20px;
-      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
-    }
+def build_unified_dataframe(records: dict, active_row: dict) -> pd.DataFrame:
+    rows = []
 
-    h1 {
-      margin: 0 0 6px;
-      font-size: 1.35rem;
-    }
+    # Prima riga: inserimento / aggiornamento del giorno selezionato
+    rows.append({
+        "Stato": "Inserimento / Aggiorna",
+        "Data": active_row["data"],
+        "Peso (kg)": active_row["peso_kg"],
+        "Bicchieri di vino": active_row["vino_bicchieri"],
+        "Calorie (kcal)": active_row["calorie_kcal"],
+        "Note": active_row["note"],
+    })
 
-    .info {
-      margin: 0 0 16px;
-      color: var(--muted);
-      font-size: 0.92rem;
-    }
+    # Righe storiche ordinate dalla data più recente
+    for d_key in sorted(records.keys(), reverse=True):
+        rec = records[d_key]
+        rows.append({
+            "Stato": "Salvato",
+            "Data": rec.get("data", d_key),
+            "Peso (kg)": rec.get("peso_kg"),
+            "Bicchieri di vino": rec.get("vino_bicchieri", 0),
+            "Calorie (kcal)": rec.get("calorie_kcal"),
+            "Note": rec.get("note", ""),
+        })
 
-    .table-scroll {
-      overflow-x: auto;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-    }
+    return pd.DataFrame(rows)
 
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      min-width: 820px;
-    }
 
-    th, td {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      vertical-align: middle;
-    }
+st.title("Registro giornaliero — Tabella unica")
+st.caption(
+    "Salva il peso al mattino, poi a cena aggiorna i bicchieri di vino sulla stessa data con l'unico pulsante Salva."
+)
 
-    th {
-      background: #f8fafc;
-      font-size: 0.84rem;
-      font-weight: 700;
-      color: #334155;
-    }
+records = load_records()
 
-    tr.entry-row td {
-      background: var(--row-input);
-    }
+col_data, col_peso, col_vino, col_kcal, col_nota, col_btn = st.columns([1.3, 1.1, 1.3, 1.2, 2.2, 1.1])
 
-    input[type="date"],
-    input[type="number"],
-    input[type="text"] {
-      width: 100%;
-      padding: 7px 9px;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      font-size: 0.92rem;
-      background: #ffffff;
-      color: var(--text);
-    }
+with col_data:
+    selected_date = st.date_input("Data", value=date.today(), key="inp_data")
 
-    .wine-control {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
+date_str = selected_date.isoformat()
+saved_today = records.get(date_str, {})
 
-    .wine-control input {
-      width: 66px;
-      text-align: center;
-      font-weight: 600;
-    }
+with col_peso:
+    default_peso = float(saved_today["peso_kg"]) if saved_today.get("peso_kg") is not None else None
+    peso_input = st.number_input(
+        "Peso (kg)",
+        min_value=0.0,
+        max_value=300.0,
+        step=0.1,
+        value=default_peso,
+        placeholder="es. 76.5",
+        key=f"peso_{date_str}",
+    )
 
-    .btn-step {
-      width: 30px;
-      height: 32px;
-      border: 1px solid var(--border);
-      background: #ffffff;
-      border-radius: 6px;
-      font-size: 1rem;
-      font-weight: 700;
-      cursor: pointer;
-    }
+with col_vino:
+    default_vino = int(saved_today.get("vino_bicchieri", 0) or 0)
+    vino_input = st.number_input(
+        "Bicchieri di vino",
+        min_value=0,
+        max_value=30,
+        step=1,
+        value=default_vino,
+        key=f"vino_{date_str}",
+    )
 
-    .btn-step:hover {
-      background: #e2e8f0;
-    }
+with col_kcal:
+    default_kcal = int(saved_today["calorie_kcal"]) if saved_today.get("calorie_kcal") is not None else None
+    kcal_input = st.number_input(
+        "Calorie (kcal)",
+        min_value=0,
+        max_value=15000,
+        step=10,
+        value=default_kcal,
+        placeholder="es. 1800",
+        key=f"kcal_{date_str}",
+    )
 
-    .btn-save {
-      background: var(--accent);
-      color: #ffffff;
-      border: none;
-      padding: 9px 16px;
-      border-radius: 7px;
-      font-size: 0.92rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-    }
+with col_nota:
+    default_nota = str(saved_today.get("note", "") or "")
+    nota_input = st.text_input(
+        "Note",
+        value=default_nota,
+        placeholder="es. Mattina peso / Cena vino",
+        key=f"nota_{date_str}",
+    )
 
-    .btn-save:hover {
-      background: var(--accent-hover);
-    }
+with col_btn:
+    st.markdown("<br>", unsafe_allow_html=True)
+    save_clicked = st.button("Salva", type="primary", use_container_width=True)
 
-    .btn-remove {
-      background: #ffffff;
-      color: #b91c1c;
-      border: 1px solid #fecaca;
-      padding: 5px 9px;
-      border-radius: 6px;
-      font-size: 0.82rem;
-      cursor: pointer;
-    }
+if save_clicked:
+    updated_day = merge_day_record(
+        records.get(date_str),
+        {
+            "data": date_str,
+            "peso_kg": peso_input,
+            "vino_bicchieri": vino_input,
+            "calorie_kcal": kcal_input,
+            "note": nota_input,
+        },
+    )
+    records[date_str] = updated_day
+    save_records(records)
+    st.success(
+        f"Salvato il {date_str} — Peso: {updated_day['peso_kg'] if updated_day['peso_kg'] is not None else '—'} kg | "
+        f"Vino: {updated_day['vino_bicchieri']} bicchieri."
+    )
+    st.rerun()
 
-    .btn-remove:hover {
-      background: #fef2f2;
-    }
+active_preview = {
+    "data": date_str,
+    "peso_kg": peso_input if peso_input is not None else saved_today.get("peso_kg"),
+    "vino_bicchieri": vino_input if vino_input is not None else saved_today.get("vino_bicchieri", 0),
+    "calorie_kcal": kcal_input if kcal_input is not None else saved_today.get("calorie_kcal"),
+    "note": nota_input if nota_input.strip() != "" else saved_today.get("note", ""),
+}
 
-    .feedback {
-      margin-top: 12px;
-      padding: 9px 12px;
-      border-radius: 7px;
-      font-size: 0.88rem;
-      background: var(--ok-bg);
-      color: var(--ok-text);
-      display: none;
-    }
-
-    .feedback.visible {
-      display: block;
-    }
-  </style>
-</head>
-<body>
-  <div class="box">
-    <h1>Registro giornaliero in tabella unica</h1>
-    <p class="info">
-      Inserisci il peso al mattino e premi <strong>Salva</strong>. A cena imposta i bicchieri di vino sulla stessa data e premi di nuovo <strong>Salva</strong>: il peso resta memorizzato per tutta la giornata.
-    </p>
-
-    <div class="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th style="width: 155px;">Data</th>
-            <th style="width: 125px;">Peso (kg)</th>
-            <th style="width: 175px;">Bicchieri di vino</th>
-            <th style="width: 135px;">Calorie (kcal)</th>
-            <th>Note</th>
-            <th style="width: 115px;">Salvataggio</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr class="entry-row">
-            <td><input type="date" id="inp-date" /></td>
-            <td><input type="number" id="inp-weight" step="0.1" min="0" placeholder="es. 76.4" /></td>
-            <td>
-              <div class="wine-control">
-                <button type="button" class="btn-step" id="btn-wine-dec" aria-label="Diminuisci bicchieri">-</button>
-                <input type="number" id="inp-wine" step="1" min="0" value="0" />
-                <button type="button" class="btn-step" id="btn-wine-inc" aria-label="Aumenta bicchieri">+</button>
-              </div>
-            </td>
-            <td><input type="number" id="inp-kcal" step="1" min="0" placeholder="es. 1800" /></td>
-            <td><input type="text" id="inp-note" placeholder="es. Mattina peso / Cena vino" /></td>
-            <td><button type="button" class="btn-save" id="btn-save">Salva</button></td>
-          </tr>
-        </tbody>
-        <tbody id="saved-rows"></tbody>
-      </table>
-    </div>
-
-    <div id="feedback" class="feedback"></div>
-  </div>
-
-  <script>
-    const STORAGE_KEY = "tabella_unica_giornaliera_v2";
-
-    const inpDate = document.getElementById("inp-date");
-    const inpWeight = document.getElementById("inp-weight");
-    const inpWine = document.getElementById("inp-wine");
-    const inpKcal = document.getElementById("inp-kcal");
-    const inpNote = document.getElementById("inp-note");
-    const btnWineDec = document.getElementById("btn-wine-dec");
-    const btnWineInc = document.getElementById("btn-wine-inc");
-    const btnSave = document.getElementById("btn-save");
-    const savedRows = document.getElementById("saved-rows");
-    const feedback = document.getElementById("feedback");
-
-    function getTodayString() {
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, "0");
-      const day = String(now.getDate()).padStart(2, "0");
-      return `${year}-${month}-${day}`;
-    }
-
-    function readStore() {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        const parsed = raw ? JSON.parse(raw) : {};
-        return parsed && typeof parsed === "object" ? parsed : {};
-      } catch {
-        return {};
-      }
-    }
-
-    function writeStore(data) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    }
-
-    function notify(msg) {
-      feedback.textContent = msg;
-      feedback.classList.add("visible");
-    }
-
-    function escapeText(value) {
-      return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    function loadDayIntoForm(dateKey) {
-      const store = readStore();
-      const entry = store[dateKey];
-      if (!entry) {
-        inpWeight.value = "";
-        inpWine.value = 0;
-        inpKcal.value = "";
-        inpNote.value = "";
-        return;
-      }
-      inpWeight.value = entry.weight !== null && entry.weight !== "" ? entry.weight : "";
-      inpWine.value = Number.isFinite(Number(entry.wine)) ? Number(entry.wine) : 0;
-      inpKcal.value = entry.kcal !== null && entry.kcal !== "" ? entry.kcal : "";
-      inpNote.value = entry.note || "";
-    }
-
-    function renderRows() {
-      const store = readStore();
-      const keys = Object.keys(store).sort((a, b) => b.localeCompare(a));
-
-      savedRows.innerHTML = "";
-
-      if (keys.length === 0) {
-        savedRows.innerHTML = `
-          <tr>
-            <td colspan="6" style="text-align:center; color:#64748b; padding:18px;">
-              Nessun giorno salvato. Compila la riga in alto e premi <strong>Salva</strong>.
-            </td>
-          </tr>
-        `;
-        return;
-      }
-
-      for (const dateKey of keys) {
-        const item = store[dateKey];
-        const tr = document.createElement("tr");
-        tr.style.cursor = "pointer";
-        tr.title = "Clicca per caricare questa data e aggiornarla";
-
-        const weightText = item.weight !== null && item.weight !== "" ? `${item.weight} kg` : "—";
-        const wineCount = Number.isFinite(Number(item.wine)) ? Number(item.wine) : 0;
-        const kcalText = item.kcal !== null && item.kcal !== "" ? `${item.kcal} kcal` : "—";
-        const noteText = item.note && item.note.trim() !== "" ? escapeText(item.note) : "—";
-
-        tr.innerHTML = `
-          <td><strong>${escapeText(dateKey)}</strong></td>
-          <td>${escapeText(weightText)}</td>
-          <td>🍷 ${wineCount} ${wineCount === 1 ? "bicchiere" : "bicchieri"}</td>
-          <td>${escapeText(kcalText)}</td>
-          <td>${noteText}</td>
-          <td><button type="button" class="btn-remove" data-delete="${escapeText(dateKey)}">Elimina</button></td>
-        `;
-
-        tr.addEventListener("click", (event) => {
-          if (event.target.closest("[data-delete]")) return;
-          inpDate.value = dateKey;
-          loadDayIntoForm(dateKey);
-          notify(`Caricati i dati del ${dateKey}. Puoi aggiungere vino o modificare i campi e premere Salva.`);
-        });
-
-        tr.querySelector("[data-delete]").addEventListener("click", (event) => {
-          event.stopPropagation();
-          const updated = readStore();
-          delete updated[dateKey];
-          writeStore(updated);
-          renderRows();
-          if (inpDate.value === dateKey) {
-            loadDayIntoForm(dateKey);
-          }
-          notify(`Eliminato il salvataggio del ${dateKey}.`);
-        });
-
-        savedRows.appendChild(tr);
-      }
-    }
-
-    function saveCurrentDay() {
-      const dateKey = inpDate.value || getTodayString();
-      inpDate.value = dateKey;
-
-      const store = readStore();
-      const prev = store[dateKey] || {
-        date: dateKey,
-        weight: "",
-        wine: 0,
-        kcal: "",
-        note: ""
-      };
-
-      const rawWeight = inpWeight.value.trim();
-      const parsedWeight = rawWeight === "" ? prev.weight : parseFloat(rawWeight);
-      const cleanWeight = rawWeight === "" ? prev.weight : (Number.isNaN(parsedWeight) ? "" : parsedWeight);
-
-      const rawWine = inpWine.value.trim();
-      const parsedWine = rawWine === "" ? (Number(prev.wine) || 0) : parseInt(rawWine, 10);
-      const cleanWine = Number.isNaN(parsedWine) ? 0 : Math.max(0, parsedWine);
-
-      const rawKcal = inpKcal.value.trim();
-      const parsedKcal = rawKcal === "" ? prev.kcal : parseInt(rawKcal, 10);
-      const cleanKcal = rawKcal === "" ? prev.kcal : (Number.isNaN(parsedKcal) ? "" : Math.max(0, parsedKcal));
-
-      const rawNote = inpNote.value.trim();
-      const cleanNote = rawNote === "" ? (prev.note || "") : rawNote;
-
-      store[dateKey] = {
-        date: dateKey,
-        weight: cleanWeight,
-        wine: cleanWine,
-        kcal: cleanKcal,
-        note: cleanNote
-      };
-
-      writeStore(store);
-      renderRows();
-      loadDayIntoForm(dateKey);
-
-      const wLabel = cleanWeight !== "" && cleanWeight !== null ? `${cleanWeight} kg` : "non inserito";
-      notify(`Salvato ${dateKey} — Peso: ${wLabel} | Vino: ${cleanWine} bicchieri.`);
-    }
-
-    btnWineDec.addEventListener("click", () => {
-      const current = parseInt(inpWine.value || "0", 10);
-      inpWine.value = Math.max(0, (Number.isNaN(current) ? 0 : current) - 1);
-    });
-
-    btnWineInc.addEventListener("click", () => {
-      const current = parseInt(inpWine.value || "0", 10);
-      inpWine.value = Math.max(0, (Number.isNaN(current) ? 0 : current) + 1);
-    });
-
-    inpDate.addEventListener("change", () => {
-      loadDayIntoForm(inpDate.value || getTodayString());
-    });
-
-    btnSave.addEventListener("click", saveCurrentDay);
-
-    // Avvio
-    inpDate.value = getTodayString();
-    loadDayIntoForm(inpDate.value);
-    renderRows();
-  </script>
-</body>
-</html>
+df_unica = build_unified_dataframe(records, active_preview)
+st.dataframe(df_unica, use_container_width=True, hide_index=True)
