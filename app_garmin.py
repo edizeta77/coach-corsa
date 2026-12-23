@@ -20,12 +20,76 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
     background: #f1f5f9 !important;
     color: #0f172a !important;
+    color-scheme: light !important;
 }
 .block-container {
     padding-top: 1rem !important;
     padding-bottom: 3.5rem !important;
     max-width: 760px !important;
 }
+
+/* Leggibilita' forzata su testi, label, input, checkbox e alert */
+[data-testid="stMarkdownContainer"],
+[data-testid="stMarkdownContainer"] p,
+[data-testid="stMarkdownContainer"] li,
+[data-testid="stMarkdownContainer"] strong,
+[data-testid="stMarkdownContainer"] b,
+[data-testid="stWidgetLabel"],
+[data-testid="stWidgetLabel"] p,
+[data-testid="stWidgetLabel"] label,
+[data-testid="stCheckbox"] label,
+[data-testid="stCheckbox"] span,
+label, .stCaption, [data-testid="stCaptionContainer"] {
+    color: #0f172a !important;
+    opacity: 1 !important;
+}
+
+[data-testid="stForm"] {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 18px !important;
+    padding: 14px 16px !important;
+    margin-bottom: 12px !important;
+}
+
+div[data-baseweb="input"],
+div[data-baseweb="base-input"] {
+    background-color: #f8fafc !important;
+    border: 1px solid #94a3b8 !important;
+    border-radius: 12px !important;
+}
+div[data-baseweb="input"] input,
+div[data-baseweb="base-input"] input,
+[data-testid="stNumberInput"] input,
+[data-testid="stTextInput"] input {
+    background-color: #f8fafc !important;
+    color: #0f172a !important;
+    -webkit-text-fill-color: #0f172a !important;
+    font-weight: 700 !important;
+    opacity: 1 !important;
+}
+[data-testid="stNumberInput"] button {
+    background-color: #e2e8f0 !important;
+    color: #0f172a !important;
+    border-color: #94a3b8 !important;
+}
+[data-testid="stNumberInput"] button svg,
+[data-testid="stNumberInput"] button path {
+    fill: #0f172a !important;
+    color: #0f172a !important;
+}
+
+[data-testid="stAlert"],
+[data-testid="stAlert"] > div,
+[data-testid="stAlert"] p {
+    background-color: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #94a3b8 !important;
+    border-left: 5px solid #059669 !important;
+    border-radius: 14px !important;
+    opacity: 1 !important;
+}
+
 .vs-card-dark {
     background: linear-gradient(145deg, #0f172a 0%, #064e3b 100%);
     color: #f8fafc !important;
@@ -51,7 +115,7 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
 }
 .vs-pill-dark {
     display: inline-block;
-    background: rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.18);
     color: #ffffff !important;
     font-size: 12px;
     font-weight: 700;
@@ -67,7 +131,7 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
 }
 .vs-card {
     background: #ffffff;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #cbd5e1;
     border-radius: 20px;
     padding: 16px 18px;
     margin: 10px 0 14px 0;
@@ -99,7 +163,7 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
     font-size: 11px;
     font-weight: 800;
     text-transform: uppercase;
-    color: #64748b !important;
+    color: #475569 !important;
 }
 .vs-stat-val {
     font-size: 26px;
@@ -107,8 +171,8 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
     color: #0f172a !important;
     margin-top: 2px;
 }
-.vs-stat-val-green { color: #059669 !important; }
-.vs-stat-val-amber { color: #d97706 !important; }
+.vs-stat-val-green { color: #047857 !important; }
+.vs-stat-val-amber { color: #b45309 !important; }
 .vs-bar-bg {
     width: 100%;
     height: 8px;
@@ -132,13 +196,6 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
     font-weight: 700;
     color: #0f172a !important;
 }
-div[data-testid="stForm"] {
-    background: #ffffff !important;
-    border: 1px solid #e2e8f0 !important;
-    border-radius: 18px !important;
-    padding: 14px 16px !important;
-    margin-bottom: 12px !important;
-}
 div.stButton > button, div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
     min-height: 46px;
@@ -146,10 +203,13 @@ div.stButton > button, div[data-testid="stFormSubmitButton"] > button {
     font-weight: 700;
     background: #0f172a !important;
     color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
     border: none !important;
 }
 div.stButton > button[kind="primary"], div[data-testid="stFormSubmitButton"] > button[kind="primary"] {
-    background: #059669 !important;
+    background: #047857 !important;
+    color: #ffffff !important;
+    -webkit-text-fill-color: #ffffff !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -566,7 +626,6 @@ def chiedi_coach(prompt_utente):
     return "Analisi non disponibile al momento."
 
 
-# ---------------- STATO CORRENTE ----------------
 oggi_str = now_it().date().isoformat()
 deficit = get_deficit()
 hw = get_huawei()
@@ -614,7 +673,7 @@ with st.form("form_deficit"):
         set_deficit(nuovo_def)
         st.rerun()
 
-# 2. INSERISCI PESO (grande + invio automatico a Garmin)
+# 2. INSERISCI PESO
 with st.form("form_peso"):
     peso_in = st.number_input("2. Inserisci peso (kg)", min_value=40.0, max_value=180.0, value=peso_att or 76.0, step=0.1, format="%.2f")
     invia_gm = st.checkbox("Invia anche a Garmin Connect", value=True)
@@ -627,7 +686,7 @@ if salva_peso_btn:
     st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=True)
     st.rerun()
 
-# 3. PREVISIONE PESO DOMANI (immediata)
+# 3. PREVISIONE PESO DOMANI
 prev_tuple = st.session_state.get("prev_domani")
 if prev_tuple is None and peso_att is not None:
     prev_tuple = calcola_previsione_domani(peso_att, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=False)
@@ -688,7 +747,7 @@ with st.form("form_vino"):
             st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, cal_bruciate, int(vp_in) + int(vc_in), stress_eff, bb_eff, salva=True)
         st.rerun()
 
-# 6. SINCRONIZZA GARMIN (somma calorie Huawei se presenti)
+# 6. SINCRONIZZA GARMIN
 st.markdown("**6. Sincronizza Garmin**")
 if st.button("Sincronizza Garmin", type="primary"):
     try:
@@ -701,7 +760,7 @@ if st.button("Sincronizza Garmin", type="primary"):
         st.error(f"Errore Garmin: {e}")
         st.code(traceback.format_exc())
 
-# 7. DATI HUAWEI (calorie e stress)
+# 7. DATI HUAWEI
 with st.form("form_huawei"):
     st.markdown("**7. Dati Huawei**")
     hc1, hc2 = st.columns(2)
@@ -717,7 +776,7 @@ with st.form("form_huawei"):
             st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, tot_agg, vino_tot, int(h_str) if h_str > 0 else gm.get("stress"), bb_eff, salva=True)
         st.rerun()
 
-# ANALISI COACH (nutrizionista sportivo, soglia 16:00, cosa mangiare subito dopo calorie caricate, stress)
+# ANALISI COACH
 if st.button("Analisi Coach"):
     ora_now = now_it()
     pasto_target = "CENA" if ora_now.hour >= 16 else "PRANZO"
