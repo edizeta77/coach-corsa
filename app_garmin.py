@@ -172,6 +172,31 @@ div[data-baseweb="base-input"] input,
 }
 .vs-stat-val-green { color: #047857 !important; }
 .vs-stat-val-amber { color: #b45309 !important; }
+.vs-mini-box {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-radius: 14px;
+    padding: 10px 12px;
+    margin-top: 12px;
+}
+.vs-mini-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    font-weight: 700;
+}
+.vs-badge {
+    background: #e2e8f0;
+    color: #0f172a !important;
+    padding: 3px 9px;
+    border-radius: 999px;
+}
+.vs-badge-ok {
+    background: #d1fae5;
+    color: #065f46 !important;
+}
 .vs-close-box {
     background: #ecfdf5;
     border: 1.5px solid #6ee7b7;
@@ -196,6 +221,25 @@ div.stButton > button[kind="primary"], div[data-testid="stFormSubmitButton"] > b
     background: #047857 !important;
     color: #ffffff !important;
     -webkit-text-fill-color: #ffffff !important;
+}
+.vs-inline-sync div.stButton > button {
+    min-height: 36px !important;
+    padding: 4px 10px !important;
+    font-size: 12px !important;
+    border-radius: 12px !important;
+}
+.vs-inline-hw div[data-testid="stForm"] {
+    background: #ffffff !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 12px !important;
+    padding: 8px 10px !important;
+    margin: 6px 0 0 0 !important;
+}
+.vs-inline-hw div[data-testid="stFormSubmitButton"] > button {
+    min-height: 34px !important;
+    padding: 4px 10px !important;
+    font-size: 12px !important;
+    border-radius: 10px !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -615,6 +659,8 @@ oggi_str = now_it().date().isoformat()
 deficit = get_deficit()
 hw = get_huawei()
 gm = st.session_state.get("garmin_oggi") or {}
+if gm.get("data") != oggi_str:
+    gm = {}
 misure = get_misure()
 ultima = misure[0] if misure else {}
 peso_att = to_float(ultima.get("peso_kg"), None)
@@ -640,7 +686,7 @@ bilancio_kcal = assunte_previste - dispendio_totale
 if st.session_state.get("msg_garmin"):
     st.caption(st.session_state["msg_garmin"])
 
-# 1. TERMOMETRO DEFICIT GIORNATA
+# 1. TERMOMETRO DEFICIT GIORNATA + SYNC GARMIN COMPATTO + BOX HUAWEI
 if bilancio_kcal <= -200:
     stato_lbl = f"DEFICIT {bilancio_kcal} kcal"
     col_term = "#059669"
@@ -658,6 +704,7 @@ else:
     txt_pill = "#991b1b"
 
 pos_perc = max(0.0, min(100.0, ((bilancio_kcal + 800.0) / 1600.0) * 100.0))
+gm_ora = gm.get("aggiornato") or "--:--"
 
 st.markdown(
     f'<div class="vs-card">'
@@ -677,12 +724,59 @@ st.markdown(
     f'<div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#475569;margin-top:6px;">'
     f'<span>Deficit (-800)</span><span>Pareggio (0)</span><span>Surplus (+800)</span>'
     f'</div>'
-    f'<div style="font-size:12px;color:#475569;font-weight:600;margin-top:8px;">'
+    f'<div class="vs-mini-box">'
+    f'<div class="vs-mini-badges">'
+    f'<span class="vs-badge vs-badge-ok">Garmin: {cal_gm} kcal ({gm_ora})</span>'
+    f'<span class="vs-badge">Huawei: +{cal_hw} kcal</span>'
+    f'<span class="vs-badge">Totale: {cal_bruciate} kcal</span>'
+    f'</div>'
+    f'<div style="font-size:12px;color:#475569;font-weight:600;">'
     f'Cibo {deficit} + Vino {kcal_vino} ({vino_tot} bicch.) − (Basale {bmr_oggi} + Attive {cal_bruciate})'
+    f'</div>'
     f'</div>'
     f'</div>',
     unsafe_allow_html=True
 )
+
+# Controlli compatti Garmin + Huawei dentro la barra termometro
+col_sync, col_hw_wrap = st.columns([1.05, 2.35])
+with col_sync:
+    st.markdown('<div class="vs-inline-sync">', unsafe_allow_html=True)
+    if st.button("Sync Garmin", key="btn_sync_term", type="primary"):
+        try:
+            res = sync_garmin_sommando_huawei()
+            st.session_state["msg_garmin"] = f"Garmin {res['calorie_attive']} + Huawei {res['calorie_huawei_sommate']} = {res['calorie_sommate_huawei']} kcal"
+            if peso_att is not None:
+                st.session_state["prev_domani"] = calcola_previsione_domani(
+                    peso_att, assunte_previste, res["calorie_sommate_huawei"],
+                    vino_tot, hw.get("stress") or res.get("stress"), res.get("body_battery"), salva=True
+                )
+            st.rerun()
+        except Exception as e:
+            st.error(f"Errore Garmin: {e}")
+            st.code(traceback.format_exc())
+    st.markdown('</div>', unsafe_allow_html=True)
+
+with col_hw_wrap:
+    st.markdown('<div class="vs-inline-hw">', unsafe_allow_html=True)
+    with st.form("form_huawei_term"):
+        hc1, hc2, hc3 = st.columns([1.2, 1.0, 0.9])
+        h_cal = hc1.number_input("Kcal HW", 0, 10000, cal_hw, 10, key="hw_cal_term")
+        h_str = hc2.number_input("Stress", 0, 100, to_int(hw.get("stress"), 0), 1, key="hw_str_term")
+        if hc3.form_submit_button("Salva HW"):
+            set_huawei(calorie=int(h_cal), stress=(int(h_str) if h_str > 0 else None))
+            if gm:
+                st.session_state["garmin_oggi"]["calorie_huawei_sommate"] = int(h_cal)
+                st.session_state["garmin_oggi"]["calorie_sommate_huawei"] = to_int(gm.get("calorie_attive"), 0) + int(h_cal)
+            if peso_att is not None:
+                tot_agg = (to_int(gm.get("calorie_attive"), 0) + int(h_cal)) if gm else int(h_cal)
+                st.session_state["prev_domani"] = calcola_previsione_domani(
+                    peso_att, assunte_previste, tot_agg, vino_tot,
+                    int(h_str) if h_str > 0 else gm.get("stress"), bb_eff, salva=True
+                )
+            st.rerun()
+    st.markdown('</div>', unsafe_allow_html=True)
+
 with st.form("form_deficit"):
     nuovo_def = st.number_input("Calorie previste giornata (kcal)", min_value=0, max_value=5000, value=deficit, step=50)
     if st.form_submit_button("Salva calorie previste"):
@@ -761,35 +855,6 @@ with st.form("form_vino"):
         set_huawei(vino_pranzo=int(vp_in), vino_cena=int(vc_in))
         if peso_att is not None:
             st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, deficit + (int(vp_in) + int(vc_in)) * KCAL_VINO, cal_bruciate, int(vp_in) + int(vc_in), stress_eff, bb_eff, salva=True)
-        st.rerun()
-
-# 6. SINCRONIZZA GARMIN
-st.markdown("**6. Sincronizza Garmin**")
-if st.button("Sincronizza Garmin", type="primary"):
-    try:
-        res = sync_garmin_sommando_huawei()
-        st.session_state["msg_garmin"] = f"Garmin {res['calorie_attive']} + Huawei {res['calorie_huawei_sommate']} = {res['calorie_sommate_huawei']} kcal"
-        if peso_att is not None:
-            st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, res["calorie_sommate_huawei"], vino_tot, hw.get("stress") or res.get("stress"), res.get("body_battery"), salva=True)
-        st.rerun()
-    except Exception as e:
-        st.error(f"Errore Garmin: {e}")
-        st.code(traceback.format_exc())
-
-# 7. DATI HUAWEI
-with st.form("form_huawei"):
-    st.markdown("**7. Dati Huawei**")
-    hc1, hc2 = st.columns(2)
-    h_cal = hc1.number_input("Calorie Huawei (kcal)", 0, 10000, cal_hw, 10)
-    h_str = hc2.number_input("Stress Huawei (1-100)", 0, 100, to_int(hw.get("stress"), 0), 1)
-    if st.form_submit_button("Salva Huawei"):
-        set_huawei(calorie=int(h_cal), stress=(int(h_str) if h_str > 0 else None))
-        if gm:
-            st.session_state["garmin_oggi"]["calorie_huawei_sommate"] = int(h_cal)
-            st.session_state["garmin_oggi"]["calorie_sommate_huawei"] = to_int(gm.get("calorie_attive"), 0) + int(h_cal)
-        if peso_att is not None:
-            tot_agg = (to_int(gm.get("calorie_attive"), 0) + int(h_cal)) if gm else int(h_cal)
-            st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, tot_agg, vino_tot, int(h_str) if h_str > 0 else gm.get("stress"), bb_eff, salva=True)
         st.rerun()
 
 # ANALISI COACH
