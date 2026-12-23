@@ -28,7 +28,6 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
     max-width: 760px !important;
 }
 
-/* Leggibilita' forzata su testi, label, input, checkbox e alert */
 [data-testid="stMarkdownContainer"],
 [data-testid="stMarkdownContainer"] p,
 [data-testid="stMarkdownContainer"] li,
@@ -173,19 +172,6 @@ div[data-baseweb="base-input"] input,
 }
 .vs-stat-val-green { color: #047857 !important; }
 .vs-stat-val-amber { color: #b45309 !important; }
-.vs-bar-bg {
-    width: 100%;
-    height: 8px;
-    background: #e2e8f0;
-    border-radius: 999px;
-    overflow: hidden;
-    margin-top: 12px;
-}
-.vs-bar-fill {
-    height: 100%;
-    background: #059669;
-    border-radius: 999px;
-}
 .vs-close-box {
     background: #ecfdf5;
     border: 1.5px solid #6ee7b7;
@@ -551,13 +537,12 @@ def get_correzione_stress_appresa():
     return round(max(-0.35, min(0.35, media)), 2), len(scarti)
 
 
-def calcola_previsione_domani(peso_kg, cal_bruciate, vino_tot, stress_val=None, bb_val=None, salva=True):
+def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot, stress_val=None, bb_val=None, salva=True):
     if peso_kg is None:
         return None
     bmr = 10 * float(peso_kg) + 6.25 * ALTEZZA_CM - 5 * ETA_ATLETA + 5
-    assunte_stimate = min(TETTO_KCAL, 1500) + (vino_tot * KCAL_VINO)
     dispendio = bmr + max(0, to_int(cal_bruciate, 0))
-    delta = (assunte_stimate - dispendio) / 7700.0
+    delta = (max(0, to_int(assunte_previste, TETTO_KCAL)) - dispendio) / 7700.0
     if vino_tot >= 2:
         delta += 0.16
     elif vino_tot == 1:
@@ -647,28 +632,59 @@ kcal_vino = vino_tot * KCAL_VINO
 stress_eff = hw.get("stress") if hw.get("stress") is not None else gm.get("stress")
 bb_eff = gm.get("body_battery")
 
-assunte = min(TETTO_KCAL, deficit) + kcal_vino
-rimanenti = max(0, TETTO_KCAL - kcal_vino - max(0, assunte - TETTO_KCAL))
-perc_bar = min(100, int((assunte / TETTO_KCAL) * 100)) if TETTO_KCAL else 0
+bmr_oggi = int(round(10 * float(peso_att or 76.0) + 6.25 * ALTEZZA_CM - 5 * ETA_ATLETA + 5))
+assunte_previste = deficit + kcal_vino
+dispendio_totale = bmr_oggi + cal_bruciate
+bilancio_kcal = assunte_previste - dispendio_totale
 
 if st.session_state.get("msg_garmin"):
     st.caption(st.session_state["msg_garmin"])
 
-# 1. CALORIE PREVISTE DELLA GIORNATA
+# 1. TERMOMETRO DEFICIT GIORNATA
+if bilancio_kcal <= -200:
+    stato_lbl = f"DEFICIT {bilancio_kcal} kcal"
+    col_term = "#059669"
+    bg_pill = "#d1fae5"
+    txt_pill = "#065f46"
+elif bilancio_kcal <= 0:
+    stato_lbl = f"LEGGERO DEFICIT {bilancio_kcal} kcal"
+    col_term = "#d97706"
+    bg_pill = "#fef3c7"
+    txt_pill = "#92400e"
+else:
+    stato_lbl = f"SURPLUS +{bilancio_kcal} kcal"
+    col_term = "#dc2626"
+    bg_pill = "#fee2e2"
+    txt_pill = "#991b1b"
+
+pos_perc = max(0.0, min(100.0, ((bilancio_kcal + 800.0) / 1600.0) * 100.0))
+
 st.markdown(
     f'<div class="vs-card">'
-    f'<div class="vs-card-title">1. Calorie previste della giornata</div>'
-    f'<div class="vs-grid-3">'
-    f'<div><div class="vs-stat-lbl">Assunte</div><div class="vs-stat-val">{assunte}</div></div>'
-    f'<div><div class="vs-stat-lbl">Rimanenti</div><div class="vs-stat-val vs-stat-val-green">{rimanenti}</div></div>'
-    f'<div><div class="vs-stat-lbl">Bruciate</div><div class="vs-stat-val vs-stat-val-amber">{cal_bruciate}</div></div>'
+    f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:10px;">'
+    f'<span class="vs-card-title" style="margin:0;">1. Termometro Deficit Giornata</span>'
+    f'<span style="background:{bg_pill};color:{txt_pill};font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;">{stato_lbl}</span>'
     f'</div>'
-    f'<div class="vs-bar-bg"><div class="vs-bar-fill" style="width:{perc_bar}%;"></div></div>'
+    f'<div class="vs-grid-3">'
+    f'<div><div class="vs-stat-lbl">Previste + Vino</div><div class="vs-stat-val">{assunte_previste}</div></div>'
+    f'<div><div class="vs-stat-lbl">Bonus Bruciate</div><div class="vs-stat-val vs-stat-val-green">+{cal_bruciate}</div></div>'
+    f'<div><div class="vs-stat-lbl">Bilancio</div><div class="vs-stat-val" style="color:{col_term} !important;">{bilancio_kcal:+d}</div></div>'
+    f'</div>'
+    f'<div style="position:relative;width:100%;height:14px;border-radius:999px;margin-top:14px;background:linear-gradient(90deg, #059669 0%, #34d399 35%, #fbbf24 50%, #f87171 75%, #dc2626 100%);">'
+    f'<div style="position:absolute;left:50%;top:-2px;width:2px;height:18px;background:#0f172a;opacity:0.45;"></div>'
+    f'<div style="position:absolute;left:calc({pos_perc:.1f}% - 7px);top:-3px;width:14px;height:20px;background:#0f172a;border:2px solid #ffffff;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,0.28);"></div>'
+    f'</div>'
+    f'<div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;color:#475569;margin-top:6px;">'
+    f'<span>Deficit (-800)</span><span>Pareggio (0)</span><span>Surplus (+800)</span>'
+    f'</div>'
+    f'<div style="font-size:12px;color:#475569;font-weight:600;margin-top:8px;">'
+    f'Cibo {deficit} + Vino {kcal_vino} ({vino_tot} bicch.) − (Basale {bmr_oggi} + Attive {cal_bruciate})'
+    f'</div>'
     f'</div>',
     unsafe_allow_html=True
 )
 with st.form("form_deficit"):
-    nuovo_def = st.number_input("Calorie previste (kcal)", min_value=0, max_value=5000, value=deficit, step=50)
+    nuovo_def = st.number_input("Calorie previste giornata (kcal)", min_value=0, max_value=5000, value=deficit, step=50)
     if st.form_submit_button("Salva calorie previste"):
         set_deficit(nuovo_def)
         st.rerun()
@@ -683,13 +699,13 @@ if salva_peso_btn:
     _, ok_g, msg_g = salva_peso_e_misure(peso_in, invia_garmin=invia_gm)
     st.session_state["msg_garmin"] = msg_g if ok_g else f"⚠️ {msg_g}"
     peso_att = float(peso_in)
-    st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=True)
+    st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=True)
     st.rerun()
 
 # 3. PREVISIONE PESO DOMANI
 prev_tuple = st.session_state.get("prev_domani")
 if prev_tuple is None and peso_att is not None:
-    prev_tuple = calcola_previsione_domani(peso_att, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=False)
+    prev_tuple = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=False)
 
 if prev_tuple:
     prev_kg, prev_delta, corr_sp, n_camp = prev_tuple
@@ -744,7 +760,7 @@ with st.form("form_vino"):
     if st.form_submit_button("Salva vino"):
         set_huawei(vino_pranzo=int(vp_in), vino_cena=int(vc_in))
         if peso_att is not None:
-            st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, cal_bruciate, int(vp_in) + int(vc_in), stress_eff, bb_eff, salva=True)
+            st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, deficit + (int(vp_in) + int(vc_in)) * KCAL_VINO, cal_bruciate, int(vp_in) + int(vc_in), stress_eff, bb_eff, salva=True)
         st.rerun()
 
 # 6. SINCRONIZZA GARMIN
@@ -754,7 +770,7 @@ if st.button("Sincronizza Garmin", type="primary"):
         res = sync_garmin_sommando_huawei()
         st.session_state["msg_garmin"] = f"Garmin {res['calorie_attive']} + Huawei {res['calorie_huawei_sommate']} = {res['calorie_sommate_huawei']} kcal"
         if peso_att is not None:
-            st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, res["calorie_sommate_huawei"], vino_tot, hw.get("stress") or res.get("stress"), res.get("body_battery"), salva=True)
+            st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, res["calorie_sommate_huawei"], vino_tot, hw.get("stress") or res.get("stress"), res.get("body_battery"), salva=True)
         st.rerun()
     except Exception as e:
         st.error(f"Errore Garmin: {e}")
@@ -773,7 +789,7 @@ with st.form("form_huawei"):
             st.session_state["garmin_oggi"]["calorie_sommate_huawei"] = to_int(gm.get("calorie_attive"), 0) + int(h_cal)
         if peso_att is not None:
             tot_agg = (to_int(gm.get("calorie_attive"), 0) + int(h_cal)) if gm else int(h_cal)
-            st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, tot_agg, vino_tot, int(h_str) if h_str > 0 else gm.get("stress"), bb_eff, salva=True)
+            st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, tot_agg, vino_tot, int(h_str) if h_str > 0 else gm.get("stress"), bb_eff, salva=True)
         st.rerun()
 
 # ANALISI COACH
@@ -785,7 +801,7 @@ if st.button("Analisi Coach"):
         st.session_state["coach_txt"] = chiedi_coach(
             f"{PROFILO_UTENTE}\nAgisci come un perfetto nutrizionista sportivo, diretto e senza giri di parole.\n"
             f"Ora: {ora_now.strftime('%H:%M')} -> consiglia ESCLUSIVAMENTE per {pasto_target}.\n"
-            f"Calorie caricate/bruciate: {cal_bruciate} kcal (GM {cal_gm} + HW {cal_hw}). Budget netto cibo: {rimanenti} kcal (vino {vino_tot} bicch.).\n"
+            f"Calorie previste+vino: {assunte_previste} kcal • Bonus bruciate: +{cal_bruciate} kcal (GM {cal_gm} + HW {cal_hw}) • Bilancio: {bilancio_kcal:+d} kcal.\n"
             f"SUBITO dopo aver indicato le calorie caricate, scrivi in 1-2 righe brevi cosa mangiare a {pasto_target} (fibre, verdure, legumi, olio EVO a crudo, pesce o uova; MAI carne bianca).\n"
             f"Poi valuta in 2 righe stress ({stress_eff} -> {stato_stress}), Body Battery ({bb_eff}), peso ({peso_att} kg vs target 75 kg) e previsione domani."
         )
@@ -806,7 +822,7 @@ if cc1.button("Chiudi Giornata", type="primary" if not chiusa else "secondary"):
     st.session_state["giornata_conclusa"] = True
     st.session_state["ora_chiusura"] = ora_now
     if peso_att is not None:
-        st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=True)
+        st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=True)
     salva_gist({"chiusura_giornata": {"data": oggi_str, "attiva": True, "ora": ora_now}})
     st.rerun()
 
