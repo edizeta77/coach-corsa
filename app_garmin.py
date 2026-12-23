@@ -211,6 +211,15 @@ def to_int(v, default=0):
     return default if x is None else int(round(x))
 
 
+def calcola_massa_grassa(peso_kg):
+    p = to_float(peso_kg, None)
+    if not p or p <= 0:
+        return None
+    bmi = p / ((ALTEZZA_CM / 100.0) ** 2)
+    bf = (1.20 * bmi) + (0.23 * ETA_ATLETA) - 10.8 - 5.4
+    return round(bf, 1) if 3.0 <= bf <= 65.0 else None
+
+
 def verifica_accesso():
     if st.session_state.get("autenticato"):
         return True
@@ -410,7 +419,38 @@ def aggiorna_verifica_peso_reale(data_str, peso_kg):
         salva_gist({"storico_stress_peso": storico_sp})
 
 
-def salva_peso_e_misure(peso_kg, vita=None, addome=None, polso=None, collo=None):
+@st.cache_resource
+def garmin_client():
+    c = Garmin(GARMIN_EMAIL, GARMIN_PASSWORD)
+    if os.path.exists(SESSION_DIR):
+        try:
+            c.login(SESSION_DIR)
+            return c
+        except Exception:
+            pass
+    c.login()
+    try:
+        c.garth.dump(SESSION_DIR)
+    except Exception:
+        pass
+    return c
+
+
+def invia_peso_a_garmin(peso_kg):
+    try:
+        c = garmin_client()
+        ts = now_it().strftime("%Y-%m-%dT%H:%M:%S")
+        bf = calcola_massa_grassa(peso_kg)
+        if bf is not None and hasattr(c, "add_body_composition"):
+            c.add_body_composition(timestamp=ts, weight=float(peso_kg), percent_fat=float(bf))
+        else:
+            c.add_weigh_in(weight=float(peso_kg), unitKey="kg", timestamp=ts)
+        return True, "Inviato anche a Garmin Connect."
+    except Exception as e:
+        return False, f"Salvato nell'app, ma errore invio Garmin: {e}"
+
+
+def salva_peso_e_misure(peso_kg, vita=None, addome=None, polso=None, collo=None, invia_garmin=True):
     oggi = now_it().date().isoformat()
     storico = [m for m in get_misure() if isinstance(m, dict) and m.get("data") != oggi]
     prev = get_misure()[0] if get_misure() else {}
@@ -431,7 +471,9 @@ def salva_peso_e_misure(peso_kg, vita=None, addome=None, polso=None, collo=None)
         pass
     salva_gist({"misure": storico})
     aggiorna_verifica_peso_reale(oggi, record["peso_kg"])
-    return record
+    if invia_garmin:
+        return record, *invia_peso_a_garmin(record["peso_kg"])
+    return record, True, "Salvato nell'app."
 
 
 def get_correzione_stress_appresa():
@@ -485,23 +527,6 @@ def calcola_previsione_domani(peso_kg, cal_bruciate, vino_tot, stress_val=None, 
     return risultato
 
 
-@st.cache_resource
-def garmin_client():
-    c = Garmin(GARMIN_EMAIL, GARMIN_PASSWORD)
-    if os.path.exists(SESSION_DIR):
-        try:
-            c.login(SESSION_DIR)
-            return c
-        except Exception:
-            pass
-    c.login()
-    try:
-        c.garth.dump(SESSION_DIR)
-    except Exception:
-        pass
-    return c
-
-
 def sync_garmin_sommando_huawei():
     garmin_client.clear()
     c = garmin_client()
@@ -513,7 +538,6 @@ def sync_garmin_sommando_huawei():
 
     hw = get_huawei()
     cal_hw = max(0, to_int(hw.get("calorie"), 0))
-    # Somma esplicita: Garmin + Huawei
     cal_tot = cal_gm + cal_hw
 
     st.session_state["garmin_oggi"] = {
@@ -568,6 +592,9 @@ assunte = min(TETTO_KCAL, deficit) + kcal_vino
 rimanenti = max(0, TETTO_KCAL - kcal_vino - max(0, assunte - TETTO_KCAL))
 perc_bar = min(100, int((assunte / TETTO_KCAL) * 100)) if TETTO_KCAL else 0
 
+if st.session_state.get("msg_garmin"):
+    st.caption(st.session_state["msg_garmin"])
+
 # 1. CALORIE PREVISTE DELLA GIORNATA
 st.markdown(
     f'<div class="vs-card">'
@@ -587,18 +614,20 @@ with st.form("form_deficit"):
         set_deficit(nuovo_def)
         st.rerun()
 
-# 2. INSERISCI PESO (grande)
+# 2. INSERISCI PESO (grande + invio automatico a Garmin)
 with st.form("form_peso"):
     peso_in = st.number_input("2. Inserisci peso (kg)", min_value=40.0, max_value=180.0, value=peso_att or 76.0, step=0.1, format="%.2f")
+    invia_gm = st.checkbox("Invia anche a Garmin Connect", value=True)
     salva_peso_btn = st.form_submit_button("Salva peso", type="primary")
 
 if salva_peso_btn:
-    salva_peso_e_misure(peso_in)
+    _, ok_g, msg_g = salva_peso_e_misure(peso_in, invia_garmin=invia_gm)
+    st.session_state["msg_garmin"] = msg_g if ok_g else f"⚠️ {msg_g}"
     peso_att = float(peso_in)
     st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=True)
     st.rerun()
 
-# 3. PREVISIONE PESO DOMANI (subito dopo aver comunicato il peso)
+# 3. PREVISIONE PESO DOMANI (immediata)
 prev_tuple = st.session_state.get("prev_domani")
 if prev_tuple is None and peso_att is not None:
     prev_tuple = calcola_previsione_domani(peso_att, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=False)
@@ -644,7 +673,7 @@ with st.form("form_misure"):
     p_in = c3.number_input("Polso", 0.0, 40.0, float(ultima.get("polso_cm") or 0.0), 0.5)
     cl_in = c4.number_input("Collo", 0.0, 60.0, float(ultima.get("collo_cm") or 0.0), 0.5)
     if st.form_submit_button("Salva misure"):
-        salva_peso_e_misure(peso_att or 76.0, v_in, a_in, p_in, cl_in)
+        salva_peso_e_misure(peso_att or 76.0, v_in, a_in, p_in, cl_in, invia_garmin=False)
         st.rerun()
 
 # 5. BICCHIERI DI VINO
@@ -664,7 +693,7 @@ st.markdown("**6. Sincronizza Garmin**")
 if st.button("Sincronizza Garmin", type="primary"):
     try:
         res = sync_garmin_sommando_huawei()
-        st.success(f"Garmin {res['calorie_attive']} + Huawei {res['calorie_huawei_sommate']} = {res['calorie_sommate_huawei']} kcal")
+        st.session_state["msg_garmin"] = f"Garmin {res['calorie_attive']} + Huawei {res['calorie_huawei_sommate']} = {res['calorie_sommate_huawei']} kcal"
         if peso_att is not None:
             st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, res["calorie_sommate_huawei"], vino_tot, hw.get("stress") or res.get("stress"), res.get("body_battery"), salva=True)
         st.rerun()
@@ -688,15 +717,18 @@ with st.form("form_huawei"):
             st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, tot_agg, vino_tot, int(h_str) if h_str > 0 else gm.get("stress"), bb_eff, salva=True)
         st.rerun()
 
-# ANALISI COACH
+# ANALISI COACH (nutrizionista sportivo, soglia 16:00, cosa mangiare subito dopo calorie caricate, stress)
 if st.button("Analisi Coach"):
-    fascia = "pranzo" if (now_it().hour * 60 + now_it().minute) < 14 * 60 + 30 else "cena"
+    ora_now = now_it()
+    pasto_target = "CENA" if ora_now.hour >= 16 else "PRANZO"
+    stato_stress = "ALTO (cortisolo/ritenzione)" if (to_int(stress_eff, 0) >= SOGLIA_STRESS_ATTENZIONE) else "NELLA NORMA"
     with st.spinner("..."):
         st.session_state["coach_txt"] = chiedi_coach(
-            f"{PROFILO_UTENTE}\nOra {now_it().strftime('%H:%M')} (focus {fascia}). "
-            f"Peso {peso_att} kg, ieri {peso_ieri} kg, target 75 kg, bruciate {cal_bruciate} (GM {cal_gm} + HW {cal_hw}), "
-            f"vino {vino_tot} bicchieri, stress {stress_eff}, chiusa={bool(st.session_state.get('giornata_conclusa'))}. "
-            f"Rispondi breve e diretto in italiano, max 5 righe."
+            f"{PROFILO_UTENTE}\nAgisci come un perfetto nutrizionista sportivo, diretto e senza giri di parole.\n"
+            f"Ora: {ora_now.strftime('%H:%M')} -> consiglia ESCLUSIVAMENTE per {pasto_target}.\n"
+            f"Calorie caricate/bruciate: {cal_bruciate} kcal (GM {cal_gm} + HW {cal_hw}). Budget netto cibo: {rimanenti} kcal (vino {vino_tot} bicch.).\n"
+            f"SUBITO dopo aver indicato le calorie caricate, scrivi in 1-2 righe brevi cosa mangiare a {pasto_target} (fibre, verdure, legumi, olio EVO a crudo, pesce o uova; MAI carne bianca).\n"
+            f"Poi valuta in 2 righe stress ({stress_eff} -> {stato_stress}), Body Battery ({bb_eff}), peso ({peso_att} kg vs target 75 kg) e previsione domani."
         )
 if st.session_state.get("coach_txt"):
     st.info(st.session_state["coach_txt"])
