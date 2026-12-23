@@ -738,7 +738,6 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# Controlli compatti Garmin + Huawei dentro la barra termometro
 col_sync, col_hw_wrap = st.columns([1.05, 2.35])
 with col_sync:
     st.markdown('<div class="vs-inline-sync">', unsafe_allow_html=True)
@@ -857,8 +856,10 @@ with st.form("form_vino"):
             st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, deficit + (int(vp_in) + int(vc_in)) * KCAL_VINO, cal_bruciate, int(vp_in) + int(vc_in), stress_eff, bb_eff, salva=True)
         st.rerun()
 
-# ANALISI COACH
-if st.button("Analisi Coach"):
+# ANALISI COACH + SPIEGAZIONE GIORNATA
+c_coach, c_spiega = st.columns(2)
+
+if c_coach.button("Analisi Coach", type="primary"):
     ora_now = now_it()
     pasto_target = "CENA" if ora_now.hour >= 16 else "PRANZO"
     stato_stress = "ALTO (cortisolo/ritenzione)" if (to_int(stress_eff, 0) >= SOGLIA_STRESS_ATTENZIONE) else "NELLA NORMA"
@@ -870,6 +871,23 @@ if st.button("Analisi Coach"):
             f"SUBITO dopo aver indicato le calorie caricate, scrivi in 1-2 righe brevi cosa mangiare a {pasto_target} (fibre, verdure, legumi, olio EVO a crudo, pesce o uova; MAI carne bianca).\n"
             f"Poi valuta in 2 righe stress ({stress_eff} -> {stato_stress}), Body Battery ({bb_eff}), peso ({peso_att} kg vs target 75 kg) e previsione domani."
         )
+
+if c_spiega.button("Spiegazione giornata"):
+    ora_now = now_it()
+    stato_stress = "ALTO (cortisolo/ritenzione)" if (to_int(stress_eff, 0) >= SOGLIA_STRESS_ATTENZIONE) else "NELLA NORMA"
+    prev_tuple_now = st.session_state.get("prev_domani") or calcola_previsione_domani(
+        peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=False
+    )
+    prev_str = f"{prev_tuple_now[0]:.2f} kg ({prev_tuple_now[1]:+.2f})" if prev_tuple_now else "N/D"
+    with st.spinner("..."):
+        st.session_state["coach_txt"] = chiedi_coach(
+            f"{PROFILO_UTENTE}\nSpiega in modo chiaro, diretto e sintetico (max 5-6 righe) com'è impostata la giornata alle {ora_now.strftime('%H:%M')}:\n"
+            f"- Cibo previsto {deficit} + vino {vino_tot} bicch. ({kcal_vino} kcal) = {assunte_previste} kcal.\n"
+            f"- Basale stimato {bmr_oggi} + bonus bruciate {cal_bruciate} kcal (GM {cal_gm} + HW {cal_hw}) -> bilancio {bilancio_kcal:+d} kcal.\n"
+            f"- Stress {stress_eff} ({stato_stress}), Body Battery {bb_eff}, peso {peso_att} kg (ieri {peso_ieri} kg), previsione domani {prev_str}, chiusa={bool(st.session_state.get('giornata_conclusa'))}.\n"
+            f"Di' se sei in rotta per chiudere in deficit o se serve correggere qualcosa entro sera (MAI carne bianca)."
+        )
+
 if st.session_state.get("coach_txt"):
     st.info(st.session_state["coach_txt"])
 
