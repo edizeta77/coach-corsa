@@ -728,6 +728,10 @@ else:
 
 pos_perc = max(0.0, min(100.0, ((bilancio_kcal + 800.0) / 1600.0) * 100.0))
 gm_ora = gm.get("aggiornato") or "--:--"
+bb_gm = gm.get("body_battery")
+stress_gm = gm.get("stress")
+bb_txt = f"{to_int(bb_gm)}%" if bb_gm is not None else "--"
+stress_gm_txt = f"{to_int(stress_gm)}" if stress_gm is not None else "--"
 
 st.markdown(
     f'<div class="vs-card">'
@@ -752,6 +756,8 @@ st.markdown(
     f'<span class="vs-badge vs-badge-ok">Garmin: {cal_gm} kcal ({gm_ora})</span>'
     f'<span class="vs-badge">Huawei: +{cal_hw} kcal</span>'
     f'<span class="vs-badge">Totale: {cal_bruciate} kcal</span>'
+    f'<span class="vs-badge">BB GM: {bb_txt}</span>'
+    f'<span class="vs-badge">Stress GM: {stress_gm_txt}</span>'
     f'</div>'
     f'<div style="font-size:12px;color:#475569;font-weight:600;">'
     f'Cibo {deficit} + Vino {kcal_vino} ({vino_tot} bicch.) − (Basale {bmr_oggi} + Attive {cal_bruciate})'
