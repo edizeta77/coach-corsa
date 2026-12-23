@@ -171,7 +171,6 @@ div[data-baseweb="base-input"] input,
     margin-top: 2px;
 }
 .vs-stat-val-green { color: #047857 !important; }
-.vs-stat-val-amber { color: #b45309 !important; }
 .vs-mini-box {
     background: #f8fafc;
     border: 1px solid #cbd5e1;
@@ -366,7 +365,7 @@ def carica_gist(forza=False):
 
 
 def salva_gist(patch):
-    base = dict(carica_gist(forza=False))
+    base = dict(carica_gist(forza=True) or st.session_state.get("_gist_cache") or {})
     base.update(patch)
     base["ultimo_aggiornamento"] = ts_it()
     st.session_state["_gist_cache"] = base
@@ -405,6 +404,9 @@ def init_stato_da_gist():
     hw = g.get("huawei")
     if isinstance(hw, dict) and hw.get("data") == oggi:
         st.session_state["huawei"] = hw
+    gm_g = g.get("garmin_oggi")
+    if isinstance(gm_g, dict) and gm_g.get("data") == oggi:
+        st.session_state["garmin_oggi"] = gm_g
     if isinstance(g.get("previsioni"), dict):
         st.session_state["previsioni"] = g["previsioni"]
     if isinstance(g.get("storico_stress_peso"), dict):
@@ -566,19 +568,39 @@ def salva_peso_e_misure(peso_kg, vita=None, addome=None, polso=None, collo=None,
     return record, True, "Salvato nell'app."
 
 
-def get_correzione_stress_appresa():
+def get_correzione_appresa_corpo(vino_oggi=0, stress_oggi=0):
     storico_sp = st.session_state.get("storico_stress_peso") or {}
-    scarti = [
-        to_float(v.get("scarto_kg"), None)
-        for v in storico_sp.values()
-        if isinstance(v, dict)
-        and to_int(v.get("stress"), 0) >= SOGLIA_STRESS_ATTENZIONE
-        and to_float(v.get("scarto_kg"), None) is not None
-    ]
-    if not scarti:
-        return 0.0, 0
-    media = sum(scarti) / len(scarti)
-    return round(max(-0.35, min(0.35, media)), 2), len(scarti)
+    scarti_base = []
+    scarti_vino = []
+    scarti_stress = []
+
+    for v in storico_sp.values():
+        if not isinstance(v, dict):
+            continue
+        scarto = to_float(v.get("scarto_kg"), None)
+        if scarto is None:
+            continue
+        s = to_int(v.get("stress"), 0)
+        vn = to_int(v.get("vino"), 0)
+        if s >= SOGLIA_STRESS_ATTENZIONE:
+            scarti_stress.append(scarto)
+        elif vn >= 1:
+            scarti_vino.append(scarto)
+        else:
+            scarti_base.append(scarto)
+
+    corr = 0.0
+    n_tot = len(scarti_base) + len(scarti_vino) + len(scarti_stress)
+
+    if len(scarti_base) >= 2:
+        corr += sum(scarti_base) / len(scarti_base)
+    if vino_oggi >= 1 and len(scarti_vino) >= 2:
+        corr += (sum(scarti_vino) / len(scarti_vino)) * 0.7
+    if to_int(stress_oggi, 0) >= SOGLIA_STRESS_ATTENZIONE and len(scarti_stress) >= 1:
+        corr += (sum(scarti_stress) / len(scarti_stress)) * 0.7
+
+    corr = round(max(-0.35, min(0.35, corr)), 2)
+    return corr, n_tot
 
 
 def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot, stress_val=None, bb_val=None, salva=True):
@@ -597,7 +619,7 @@ def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot,
         delta += 0.14
     elif s_int >= SOGLIA_STRESS_ATTENZIONE or b_int <= SOGLIA_BB_ATTENZIONE:
         delta += 0.06
-    corr, n_camp = get_correzione_stress_appresa()
+    corr, n_camp = get_correzione_appresa_corpo(vino_oggi=vino_tot, stress_oggi=s_int)
     delta = max(-0.35, min(0.50, delta + corr))
     previsto = round(float(peso_kg) + delta, 2)
     risultato = (previsto, round(delta, 2), corr, n_camp)
@@ -638,6 +660,7 @@ def sync_garmin_sommando_huawei():
         "body_battery": bb_gm,
         "aggiornato": now_it().strftime("%H:%M")
     }
+    salva_gist({"garmin_oggi": st.session_state["garmin_oggi"]})
     return st.session_state["garmin_oggi"]
 
 
@@ -765,8 +788,12 @@ with col_hw_wrap:
         if hc3.form_submit_button("Salva HW"):
             set_huawei(calorie=int(h_cal), stress=(int(h_str) if h_str > 0 else None))
             if gm:
-                st.session_state["garmin_oggi"]["calorie_huawei_sommate"] = int(h_cal)
-                st.session_state["garmin_oggi"]["calorie_sommate_huawei"] = to_int(gm.get("calorie_attive"), 0) + int(h_cal)
+                gm_agg = dict(gm)
+                gm_agg["calorie_huawei_sommate"] = int(h_cal)
+                gm_agg["calorie_sommate_huawei"] = to_int(gm.get("calorie_attive"), 0) + int(h_cal)
+                gm_agg["data"] = oggi_str
+                st.session_state["garmin_oggi"] = gm_agg
+                salva_gist({"garmin_oggi": gm_agg})
             if peso_att is not None:
                 tot_agg = (to_int(gm.get("calorie_attive"), 0) + int(h_cal)) if gm else int(h_cal)
                 st.session_state["prev_domani"] = calcola_previsione_domani(
