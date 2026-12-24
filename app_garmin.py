@@ -55,20 +55,26 @@ label, .stCaption, [data-testid="stCaptionContainer"] {
 }
 
 div[data-baseweb="input"],
-div[data-baseweb="base-input"] {
+div[data-baseweb="base-input"],
+textarea {
     background-color: #f8fafc !important;
     border: 1px solid #94a3b8 !important;
     border-radius: 12px !important;
+    color: #0f172a !important;
+}
+div[data-baseweb="input"],
+div[data-baseweb="base-input"] {
     min-height: 46px !important;
 }
 div[data-baseweb="input"] input,
 div[data-baseweb="base-input"] input,
 [data-testid="stNumberInput"] input,
-[data-testid="stTextInput"] input {
+[data-testid="stTextInput"] input,
+[data-testid="stTextArea"] textarea {
     background-color: #f8fafc !important;
     color: #0f172a !important;
     -webkit-text-fill-color: #0f172a !important;
-    font-weight: 700 !important;
+    font-weight: 600 !important;
     opacity: 1 !important;
     padding: 10px 12px !important;
 }
@@ -94,45 +100,58 @@ div[data-baseweb="base-input"] input,
     opacity: 1 !important;
 }
 
+/* Finestra previsione peso COMPATTA */
 .vs-card-dark {
     background: linear-gradient(145deg, #0f172a 0%, #064e3b 100%);
     color: #f8fafc !important;
-    border-radius: 22px;
-    padding: 20px 22px;
-    margin: 10px 0 14px 0;
-    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+    border-radius: 18px;
+    padding: 13px 16px;
+    margin: 8px 0 10px 0;
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.14);
 }
 .vs-eyebrow {
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 800;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: #a7f3d0 !important;
 }
 .vs-big-num {
-    font-size: 42px;
+    font-size: 30px;
     font-weight: 800;
-    line-height: 1.05;
+    line-height: 1.1;
     letter-spacing: -0.02em;
     color: #ffffff !important;
-    margin-top: 6px;
+    margin-top: 4px;
 }
 .vs-pill-dark {
     display: inline-block;
     background: rgba(255,255,255,0.18);
     color: #ffffff !important;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
-    padding: 5px 12px;
+    padding: 4px 10px;
     border-radius: 999px;
-    margin-left: 10px;
+    margin-left: 8px;
     vertical-align: middle;
 }
 .vs-sub-dark {
-    font-size: 13px;
+    font-size: 12px;
     color: #e2e8f0 !important;
-    margin-top: 10px;
+    margin-top: 6px;
 }
+
+/* Termometro viola/indaco Ritenzione vs Grasso */
+.vs-card-rit {
+    background: #ffffff;
+    border: 1px solid #c4b5fd;
+    border-left: 5px solid #6d28d9;
+    border-radius: 18px;
+    padding: 13px 16px;
+    margin: 8px 0 12px 0;
+    box-shadow: 0 4px 14px rgba(109, 40, 217, 0.06);
+}
+
 .vs-card {
     background: #ffffff;
     border: 1px solid #cbd5e1;
@@ -161,7 +180,7 @@ div[data-baseweb="base-input"] input,
 }
 @media (max-width: 640px) {
     .vs-grid-4 { grid-template-columns: repeat(2, 1fr); }
-    .vs-big-num { font-size: 34px; }
+    .vs-big-num { font-size: 26px; }
 }
 .vs-stat-lbl {
     font-size: 11px;
@@ -360,7 +379,7 @@ def verifica_accesso():
             st.error("Password errata.")
 
     if not chiave:
-        st.caption("Nota: DEVICE_UNLOCK_KEY non è impostata nei Secrets di Streamlit Cloud, quindi il link ?dispositivo=... non può sbloccare l'app in automatico.")
+        st.caption("Nota: DEVICE_UNLOCK_KEY non è impostata nei Secrets di Streamlit Cloud.")
     elif not param_str:
         st.caption("Suggerimento: salva il segnalibro con ?dispositivo=TUA_CHIAVE alla fine dell'URL.")
     else:
@@ -592,6 +611,58 @@ def costruisci_report_previsioni():
     return righe
 
 
+def stima_ritenzione_vs_grasso(bilancio_kcal, vino_tot, stress_val, bb_val, has_garmin):
+    """
+    Restituisce (pos_0_100, etichetta, nota_breve)
+    0 = molto probabilmente ACQUA/RITENZIONE
+    50 = MISTO / INCERTO
+    100 = molto probabilmente GRASSO (se in surplus)
+    """
+    punteggio = 50.0  # partenza neutra
+
+    # Segnali pro-ritenzione (spostano verso sinistra)
+    if vino_tot >= 2:
+        punteggio -= 26
+    elif vino_tot == 1:
+        punteggio -= 12
+
+    s_int = to_int(stress_val, 0)
+    if s_int >= SOGLIA_STRESS_CRITICA:
+        punteggio -= (22 if has_garmin else 11)
+    elif s_int >= SOGLIA_STRESS_ATTENZIONE:
+        punteggio -= (12 if has_garmin else 6)
+
+    if has_garmin and bb_val is not None:
+        b_int = to_int(bb_val, 100)
+        if b_int <= SOGLIA_BB_CRITICA:
+            punteggio -= 18
+        elif b_int <= SOGLIA_BB_ATTENZIONE:
+            punteggio -= 10
+
+    # Segnali energetici (bilancio)
+    if bilancio_kcal <= -250:
+        punteggio -= 18  # impossibile sia grasso se sei in deficit netto
+    elif bilancio_kcal <= 0:
+        punteggio -= 6
+    elif bilancio_kcal >= 450:
+        punteggio += 28
+    elif bilancio_kcal >= 200:
+        punteggio += 15
+    else:
+        punteggio += 5
+
+    pos = max(0.0, min(100.0, punteggio))
+    if pos <= 33:
+        lbl = "Prevalenza Ritenzione / Acqua"
+    elif pos <= 66:
+        lbl = "Segnale Misto / Neutro"
+    else:
+        lbl = "Più rischio Grasso (surplus)"
+
+    fonte = "Dati completi (Garmin + Huawei)" if has_garmin else "Dati parziali (senza Body Battery Garmin)"
+    return pos, lbl, fonte
+
+
 @st.cache_resource
 def garmin_client():
     c = Garmin(GARMIN_EMAIL, GARMIN_PASSWORD)
@@ -765,6 +836,7 @@ hw = get_huawei()
 gm = st.session_state.get("garmin_oggi") or {}
 if gm.get("data") != oggi_str:
     gm = {}
+has_garmin = bool(gm)
 misure = get_misure()
 ultima = misure[0] if misure else {}
 peso_att = to_float(ultima.get("peso_kg"), None)
@@ -909,7 +981,7 @@ if salva_peso_btn:
     st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=True)
     st.rerun()
 
-# 3. PREVISIONE PESO DOMANI
+# 3. PREVISIONE PESO DOMANI (PIÙ COMPATTA)
 prev_tuple = st.session_state.get("prev_domani")
 if prev_tuple is None and peso_att is not None:
     prev_tuple = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, salva=False)
@@ -917,13 +989,13 @@ if prev_tuple is None and peso_att is not None:
 if prev_tuple:
     prev_kg, prev_delta, corr_sp, n_camp = prev_tuple
     diff_75 = round(peso_att - PESO_TARGET, 2) if peso_att is not None else 0.0
-    confronto_ieri = f" • Ieri: {peso_ieri:.2f} kg ({peso_att - peso_ieri:+.2f})" if (peso_att is not None and peso_ieri is not None) else ""
-    sp_txt = f" • Apprendimento: {corr_sp:+.2f} kg ({n_camp} gg)" if n_camp > 0 else ""
+    confronto_ieri = f" • Ieri: {peso_ieri:.2f} ({peso_att - peso_ieri:+.2f})" if (peso_att is not None and peso_ieri is not None) else ""
+    sp_txt = f" • Corr: {corr_sp:+.2f} ({n_camp}gg)" if n_camp > 0 else ""
     st.markdown(
         f'<div class="vs-card-dark">'
         f'<div class="vs-eyebrow">3. Previsione peso domani</div>'
         f'<div class="vs-big-num">{prev_kg:.2f} kg<span class="vs-pill-dark">{prev_delta:+.2f} kg</span></div>'
-        f'<div class="vs-sub-dark">Peso: {peso_att:.2f} kg • Target 75,00 kg ({diff_75:+.2f}){confronto_ieri}{sp_txt}</div>'
+        f'<div class="vs-sub-dark">Attuale: {peso_att:.2f} • Target 75 ({diff_75:+.2f}){confronto_ieri}{sp_txt}</div>'
         f'</div>',
         unsafe_allow_html=True
     )
@@ -935,6 +1007,26 @@ else:
         '</div>',
         unsafe_allow_html=True
     )
+
+# TERMOMETRO RITENZIONE / ACQUA vs GRASSO (VIOLA/INDACO)
+rit_pos, rit_lbl, rit_fonte = stima_ritenzione_vs_grasso(bilancio_kcal, vino_tot, stress_eff, bb_eff, has_garmin)
+st.markdown(
+    f'<div class="vs-card-rit">'
+    f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">'
+    f'<span style="font-size:13px;font-weight:800;color:#4c1d95;">Termometro: Ritenzione / Acqua vs Grasso</span>'
+    f'<span style="background:#ede9fe;color:#4c1d95;font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;">{rit_lbl}</span>'
+    f'</div>'
+    f'<div style="position:relative;width:100%;height:12px;border-radius:999px;margin-top:10px;background:linear-gradient(90deg, #06b6d4 0%, #6366f1 50%, #9333ea 100%);">'
+    f'<div style="position:absolute;left:50%;top:-2px;width:2px;height:16px;background:#0f172a;opacity:0.35;"></div>'
+    f'<div style="position:absolute;left:calc({rit_pos:.1f}% - 6px);top:-3px;width:12px;height:18px;background:#1e1b4b;border:2px solid #ffffff;border-radius:5px;box-shadow:0 2px 5px rgba(0,0,0,0.28);"></div>'
+    f'</div>'
+    f'<div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:700;color:#475569;margin-top:5px;">'
+    f'<span>Acqua / Ritenzione</span><span>Misto</span><span>Rischio Grasso</span>'
+    f'</div>'
+    f'<div style="font-size:11px;color:#64748b;margin-top:5px;">Stima indicativa • {rit_fonte}</div>'
+    f'</div>',
+    unsafe_allow_html=True
+)
 
 # REPORT PREVISIONE VS PESO REALE
 righe_report = costruisci_report_previsioni()
@@ -1050,6 +1142,38 @@ if c_spiega.button("Spiegazione giornata"):
 
 if st.session_state.get("coach_txt"):
     st.info(st.session_state["coach_txt"])
+
+# BOX DOMANDE LIBERE AL COACH
+with st.form("form_domanda_coach"):
+    st.markdown("**Fai una domanda al Coach**")
+    domanda_utente = st.text_area(
+        "Scrivi la tua domanda",
+        placeholder="Es: stasera posso mangiare legumi? Oppure: questo +0,3 kg è ritenzione?",
+        height=80,
+        label_visibility="collapsed"
+    )
+    invia_domanda = st.form_submit_button("Invia domanda", type="primary")
+
+if invia_domanda:
+    testo_dom = str(domanda_utente or "").strip()
+    if testo_dom:
+        with st.spinner("Rispondo..."):
+            contesto_oggi = (
+                f"Dati di oggi ({oggi_str}): peso {peso_att} kg (ieri {peso_ieri} kg), "
+                f"cibo previsto {deficit} kcal, vino {vino_tot} bicchieri ({kcal_vino} kcal), "
+                f"bonus bruciate {cal_bruciate} kcal (Garmin {cal_gm} + Huawei {cal_hw}), "
+                f"bilancio {bilancio_kcal:+d} kcal, stress {stress_eff}, Body Battery {bb_eff}, "
+                f"termometro ritenzione/grasso: {rit_lbl}."
+            )
+            st.session_state["risposta_domanda"] = chiedi_coach(
+                f"{PROFILO_UTENTE}\n{contesto_oggi}\nDomanda dell'utente: {testo_dom}\n"
+                f"Rispondi in modo chiaro, diretto, pratico e sintetico in italiano."
+            )
+    else:
+        st.warning("Scrivi prima una domanda.")
+
+if st.session_state.get("risposta_domanda"):
+    st.info(st.session_state["risposta_domanda"])
 
 # CHIUSURA GIORNATA
 chiusa = bool(st.session_state.get("giornata_conclusa"))
