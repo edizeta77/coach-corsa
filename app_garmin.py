@@ -196,6 +196,15 @@ div[data-baseweb="base-input"] input,
     background: #d1fae5;
     color: #065f46 !important;
 }
+.vs-report-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px;
+    border-bottom: 1px solid #e2e8f0;
+    font-size: 13px;
+}
+.vs-report-row:last-child { border-bottom: none; }
 .vs-close-box {
     background: #ecfdf5;
     border: 1.5px solid #6ee7b7;
@@ -312,14 +321,17 @@ def calcola_massa_grassa(peso_kg):
 def verifica_accesso():
     if st.session_state.get("autenticato"):
         return True
-    chiave = st.secrets.get("DEVICE_UNLOCK_KEY", "")
+    chiave = str(st.secrets.get("DEVICE_UNLOCK_KEY", "") or "").strip()
     param = st.query_params.get("dispositivo", "")
     if isinstance(param, list):
         param = param[0] if param else ""
-    if chiave and param and hmac.compare_digest(str(param), str(chiave)):
+    param_str = str(param or "").strip()
+    if chiave and param_str and hmac.compare_digest(param_str, chiave):
         st.session_state["autenticato"] = True
+        st.query_params["dispositivo"] = param_str
         return True
     with st.form("login_form"):
+        st.caption("Inserisci la password (oppure usa il link con ?dispositivo=... per l'accesso automatico).")
         pwd = st.text_input("Password", type="password")
         if st.form_submit_button("Entra", type="primary"):
             if st.secrets.get("APP_PASSWORD") and pwd == st.secrets.get("APP_PASSWORD"):
@@ -502,6 +514,7 @@ def aggiorna_verifica_peso_reale(data_str, peso_kg):
     prev_oggi = (prev_map.get(data_str) or {}).get("peso_previsto_kg")
     if voce or prev_oggi is not None:
         voce["data_giorno"] = ieri
+        voce["data_verifica"] = data_str
         voce["peso_reale_mattina_dopo_kg"] = round(float(peso_kg), 2)
         if prev_oggi is not None:
             voce["peso_previsto_kg"] = round(float(prev_oggi), 2)
@@ -509,6 +522,47 @@ def aggiorna_verifica_peso_reale(data_str, peso_kg):
         storico_sp[ieri] = voce
         st.session_state["storico_stress_peso"] = storico_sp
         salva_gist({"storico_stress_peso": storico_sp})
+
+
+def costruisci_report_previsioni():
+    storico_sp = st.session_state.get("storico_stress_peso") or {}
+    prev_map = st.session_state.get("previsioni") or {}
+    misure_map = {m.get("data"): m for m in get_misure() if isinstance(m, dict) and m.get("data")}
+
+    righe = []
+    tutte_date = sorted(set(storico_sp.keys()) | set(prev_map.keys()), reverse=True)
+    for d_giorno in tutte_date:
+        try:
+            d_verifica = (datetime.fromisoformat(d_giorno).date() + timedelta(days=1)).isoformat()
+        except Exception:
+            continue
+        voce = dict(storico_sp.get(d_giorno) or {})
+        prev_info = prev_map.get(d_verifica) or {}
+
+        prev_kg = to_float(voce.get("peso_previsto_kg"), None)
+        if prev_kg is None:
+            prev_kg = to_float(prev_info.get("peso_previsto_kg"), None)
+        if prev_kg is None:
+            prev_kg = to_float(voce.get("peso_previsto_domani_kg"), None)
+
+        reale_kg = to_float(voce.get("peso_reale_mattina_dopo_kg"), None)
+        if reale_kg is None and d_verifica in misure_map:
+            reale_kg = to_float(misure_map[d_verifica].get("peso_kg"), None)
+
+        if prev_kg is None and reale_kg is None:
+            continue
+
+        scarto = round(reale_kg - prev_kg, 2) if (prev_kg is not None and reale_kg is not None) else None
+        righe.append({
+            "giorno": d_giorno,
+            "verifica": d_verifica,
+            "previsto": prev_kg,
+            "reale": reale_kg,
+            "scarto": scarto,
+            "vino": to_int(voce.get("vino"), 0),
+            "stress": voce.get("stress"),
+        })
+    return righe
 
 
 @st.cache_resource
@@ -631,7 +685,7 @@ def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot,
         st.session_state["previsioni"] = prev_map
         storico_sp = dict(st.session_state.get("storico_stress_peso") or {})
         voce = dict(storico_sp.get(oggi) or {})
-        voce.update({"data_giorno": oggi, "stress": s_int, "calorie_bruciate": to_int(cal_bruciate, 0), "vino": vino_tot, "peso_previsto_domani_kg": previsto})
+        voce.update({"data_giorno": oggi, "stress": s_int, "calorie_bruciate": to_int(cal_bruciate, 0), "vino": vino_tot, "peso_previsto_domani_kg": previsto, "peso_previsto_kg": previsto})
         storico_sp[oggi] = voce
         st.session_state["storico_stress_peso"] = storico_sp
         salva_gist({"previsioni": prev_map, "storico_stress_peso": storico_sp})
@@ -854,6 +908,52 @@ else:
         '</div>',
         unsafe_allow_html=True
     )
+
+# REPORT PREVISIONE VS PESO REALE
+righe_report = costruisci_report_previsioni()
+verificate = [r for r in righe_report if r["previsto"] is not None and r["reale"] is not None and r["scarto"] is not None]
+
+with st.expander("Report: Peso previsto vs Peso reale", expanded=bool(verificate)):
+    if verificate:
+        ultimo = verificate[0]
+        mae = sum(abs(r["scarto"]) for r in verificate) / len(verificate)
+        precisione = max(0.0, min(100.0, (1.0 - (mae / 1.0)) * 100.0))
+        sc_u = ultimo["scarto"]
+        if abs(sc_u) <= 0.10:
+            esito_u = "Centro perfetto"
+        elif abs(sc_u) <= 0.25:
+            esito_u = "Molto vicino"
+        else:
+            esito_u = "Scarto da monitorare"
+
+        st.markdown(
+            f'<div class="vs-grid-3" style="margin-bottom:10px;">'
+            f'<div><div class="vs-stat-lbl">Ultimo previsto</div><div class="vs-stat-val">{ultimo["previsto"]:.2f}</div></div>'
+            f'<div><div class="vs-stat-lbl">Peso reale</div><div class="vs-stat-val vs-stat-val-green">{ultimo["reale"]:.2f}</div></div>'
+            f'<div><div class="vs-stat-lbl">Scarto</div><div class="vs-stat-val">{sc_u:+.2f} kg</div></div>'
+            f'</div>'
+            f'<div style="font-size:12px;color:#475569;font-weight:700;margin-bottom:8px;">'
+            f'Esito: {esito_u} • Errore medio: {mae:.2f} kg su {len(verificate)} gg • Indice stima: {precisione:.0f}%'
+            f'</div>',
+            unsafe_allow_html=True
+        )
+        for r in righe_report[:7]:
+            p_s = f'{r["previsto"]:.2f}' if r["previsto"] is not None else "--"
+            r_s = f'{r["reale"]:.2f}' if r["reale"] is not None else "in attesa"
+            sc_s = f'{r["scarto"]:+.2f} kg' if r["scarto"] is not None else "--"
+            st.markdown(
+                f'<div class="vs-report-row">'
+                f'<span><b>{r["verifica"]}</b> <span style="color:#64748b;">(da {r["giorno"]})</span></span>'
+                f'<span>Prev: <b>{p_s}</b> • Reale: <b>{r_s}</b> • <b>{sc_s}</b></span>'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+    else:
+        st.caption("Appena avrai almeno una previsione salvata e il peso reale del giorno dopo, qui comparirà il confronto.")
+
+    if peso_att is not None and st.button("Aggiorna confronto con peso di oggi", key="btn_agg_report"):
+        aggiorna_verifica_peso_reale(oggi_str, peso_att)
+        st.rerun()
 
 # 4. MISURE DEL CORPO
 st.markdown(
