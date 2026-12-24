@@ -23,7 +23,7 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
     color-scheme: light !important;
 }
 .block-container {
-    padding-top: 1rem !important;
+    padding-top: 1.2rem !important;
     padding-bottom: 3.5rem !important;
     max-width: 760px !important;
 }
@@ -41,14 +41,17 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
 label, .stCaption, [data-testid="stCaptionContainer"] {
     color: #0f172a !important;
     opacity: 1 !important;
+    overflow: visible !important;
+    white-space: normal !important;
 }
 
 [data-testid="stForm"] {
     background: #ffffff !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 18px !important;
-    padding: 14px 16px !important;
-    margin-bottom: 12px !important;
+    padding: 18px 20px !important;
+    margin-bottom: 14px !important;
+    overflow: visible !important;
 }
 
 div[data-baseweb="input"],
@@ -56,6 +59,7 @@ div[data-baseweb="base-input"] {
     background-color: #f8fafc !important;
     border: 1px solid #94a3b8 !important;
     border-radius: 12px !important;
+    min-height: 46px !important;
 }
 div[data-baseweb="input"] input,
 div[data-baseweb="base-input"] input,
@@ -66,6 +70,7 @@ div[data-baseweb="base-input"] input,
     -webkit-text-fill-color: #0f172a !important;
     font-weight: 700 !important;
     opacity: 1 !important;
+    padding: 10px 12px !important;
 }
 [data-testid="stNumberInput"] button {
     background-color: #e2e8f0 !important;
@@ -203,6 +208,8 @@ div[data-baseweb="base-input"] input,
     padding: 8px 10px;
     border-bottom: 1px solid #e2e8f0;
     font-size: 13px;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 .vs-report-row:last-child { border-bottom: none; }
 .vs-close-box {
@@ -321,23 +328,43 @@ def calcola_massa_grassa(peso_kg):
 def verifica_accesso():
     if st.session_state.get("autenticato"):
         return True
+
     chiave = str(st.secrets.get("DEVICE_UNLOCK_KEY", "") or "").strip()
-    param = st.query_params.get("dispositivo", "")
-    if isinstance(param, list):
-        param = param[0] if param else ""
-    param_str = str(param or "").strip()
+    raw_param = st.query_params.get("dispositivo", "")
+    if isinstance(raw_param, list):
+        raw_param = raw_param[0] if raw_param else ""
+    param_str = str(raw_param or "").strip()
+
     if chiave and param_str and hmac.compare_digest(param_str, chiave):
         st.session_state["autenticato"] = True
         st.query_params["dispositivo"] = param_str
         return True
+
+    st.markdown(
+        '<div class="vs-card">'
+        '<div class="vs-card-title">Accesso al diario atletico</div>'
+        '<div style="font-size:13px;color:#475569;">Inserisci la password per entrare.</div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
     with st.form("login_form"):
-        st.caption("Inserisci la password (oppure usa il link con ?dispositivo=... per l'accesso automatico).")
-        pwd = st.text_input("Password", type="password")
+        pwd = st.text_input("Password", type="password", placeholder="Digita la password")
         if st.form_submit_button("Entra", type="primary"):
-            if st.secrets.get("APP_PASSWORD") and pwd == st.secrets.get("APP_PASSWORD"):
+            app_pwd = str(st.secrets.get("APP_PASSWORD", "") or "").strip()
+            if app_pwd and hmac.compare_digest(str(pwd or "").strip(), app_pwd):
                 st.session_state["autenticato"] = True
+                if chiave:
+                    st.query_params["dispositivo"] = chiave
                 st.rerun()
             st.error("Password errata.")
+
+    if not chiave:
+        st.caption("Nota: DEVICE_UNLOCK_KEY non è impostata nei Secrets di Streamlit Cloud, quindi il link ?dispositivo=... non può sbloccare l'app in automatico.")
+    elif not param_str:
+        st.caption("Suggerimento: salva il segnalibro con ?dispositivo=TUA_CHIAVE alla fine dell'URL.")
+    else:
+        st.caption("Il parametro ?dispositivo= presente nell'URL non corrisponde a DEVICE_UNLOCK_KEY nei Secrets.")
     return False
 
 
