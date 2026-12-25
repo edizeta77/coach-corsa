@@ -777,4 +777,545 @@ def calcola_contributi_previsione(peso_kg, assunte_previste, cal_bruciate, vino_
     s_int = to_int(stress_val, 0)
     b_int = to_int(bb_val, 100)
     fattore_stress = 1.0 if has_garmin else 0.5
-    if s
+    if s_int >= SOGLIA_STRESS_CRITICA:
+        delta_acqua += 0.14 * fattore_stress
+    elif s_int >= SOGLIA_STRESS_ATTENZIONE:
+        delta_acqua += 0.06 * fattore_stress
+
+    if has_garmin and bb_val is not None:
+        if b_int <= SOGLIA_BB_CRITICA:
+            delta_acqua += 0.12
+        elif b_int <= SOGLIA_BB_ATTENZIONE:
+            delta_acqua += 0.05
+
+    peso_acqua_raw = max(0.0, delta_acqua) * 260.0
+    peso_grasso_raw = abs(delta_grasso) * 260.0
+    tot_raw = peso_acqua_raw + peso_grasso_raw
+    if tot_raw <= 0:
+        pct_rit, pct_fat = 50, 50
+    else:
+        pct_rit = int(round((peso_acqua_raw / tot_raw) * 100))
+        pct_fat = 100 - pct_rit
+
+    influsso_rit = int(max(1, min(100, round(min(100.0, max(0.0, delta_acqua) * 280.0 + (15 if s_int >= SOGLIA_STRESS_ATTENZIONE else 0))))))
+    influsso_fat = int(max(1, min(100, round(min(100.0, abs(delta_grasso) * 280.0 + (20 if delta_grasso > 0 else 5))))))
+
+    return delta_grasso, delta_acqua, influsso_rit, influsso_fat, pct_rit, pct_fat
+
+
+@st.cache_resource
+def garmin_client():
+    c = Garmin(GARMIN_EMAIL, GARMIN_PASSWORD)
+    if os.path.exists(SESSION_DIR):
+        try:
+            c.login(SESSION_DIR)
+            return c
+        except Exception:
+            pass
+    c.login()
+    try:
+        c.garth.dump(SESSION_DIR)
+    except Exception:
+        pass
+    return c
+
+
+def invia_peso_a_garmin(peso_kg):
+    try:
+        c = garmin_client()
+        ts = now_it().strftime("%Y-%m-%dT%H:%M:%S")
+        bf = calcola_massa_grassa(peso_kg)
+        if bf is not None and hasattr(c, "add_body_composition"):
+            c.add_body_composition(timestamp=ts, weight=float(peso_kg), percent_fat=float(bf))
+        else:
+            c.add_weigh_in(weight=float(peso_kg), unitKey="kg", timestamp=ts)
+        return True, "Inviato anche a Garmin Connect."
+    except Exception as e:
+        return False, f"Salvato nell'app, ma errore invio Garmin: {e}"
+
+
+def salva_peso_e_misure(peso_kg, vita=None, addome=None, polso=None, collo=None, invia_garmin=True):
+    oggi = now_it().date().isoformat()
+    storico = [m for m in get_misure() if isinstance(m, dict) and m.get("data") != oggi]
+    prev = get_misure()[0] if get_misure() else {}
+    record = {
+        "data": oggi,
+        "peso_kg": round(float(peso_kg), 2),
+        "vita_cm": round(float(vita), 1) if (vita and vita > 0) else prev.get("vita_cm"),
+        "addome_cm": round(float(addome), 1) if (addome and addome > 0) else prev.get("addome_cm"),
+        "polso_cm": round(float(polso), 1) if (polso and polso > 0) else prev.get("polso_cm"),
+        "collo_cm": round(float(collo), 1) if (collo and collo > 0) else prev.get("collo_cm"),
+    }
+    storico.append(record)
+    storico.sort(key=lambda x: x.get("data", ""), reverse=True)
+    st.session_state["misure"] = storico
+    try:
+        json.dump(storico, open(MISURE_FILE, "w", encoding="utf-8"), indent=2)
+    except Exception:
+        pass
+    salva_gist({"misure": storico})
+    aggiorna_verifica_peso_reale(oggi, record["peso_kg"])
+    if invia_garmin:
+        return record, *invia_peso_a_garmin(record["peso_kg"])
+    return record, True, "Salvato nell'app."
+
+
+def get_correzione_appresa_corpo(vino_oggi=0, stress_oggi=0, fonte="misto"):
+    storico_sp = st.session_state.get("storico_stress_peso") or {}
+    scarti = []
+    for v in storico_sp.values():
+        if not isinstance(v, dict):
+            continue
+        scarto = to_float(v.get("scarto_kg"), None)
+        if scarto is None:
+            continue
+        if v.get("fonte_giornata") == fonte:
+            scarti.append(scarto)
+    if len(scarti) < 2:
+        scarti = [to_float(v.get("scarto_kg"), 0.0) for v in storico_sp.values() if isinstance(v, dict) and to_float(v.get("scarto_kg"), None) is not None]
+    if len(scarti) < 2:
+        return 0.0, len(scarti)
+    corr = round(max(-0.25, min(0.25, sum(scarti) / len(scarti))), 2)
+    return corr, len(scarti)
+
+
+def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot, stress_val=None, bb_val=None, has_garmin=False, salva=True):
+    if peso_kg is None:
+        return None
+    fonte = "garmin" if (has_garmin and to_int(cal_bruciate, 0) > 0) else "huawei"
+    d_fat, d_rit, infl_rit, infl_fat, pct_rit, pct_fat = calcola_contributi_previsione(
+        peso_kg, assunte_previste, cal_bruciate, vino_tot, stress_val, bb_val, has_garmin
+    )
+    corr, n_camp = get_correzione_appresa_corpo(vino_oggi=vino_tot, stress_oggi=to_int(stress_val, 0), fonte=fonte)
+    delta = max(-0.35, min(0.50, d_fat + d_rit + corr))
+    previsto = round(float(peso_kg) + delta, 2)
+    risultato = (previsto, round(delta, 2), corr, n_camp, infl_rit, infl_fat, pct_rit, pct_fat, fonte)
+    if salva:
+        oggi = now_it().date().isoformat()
+        domani = (now_it().date() + timedelta(days=1)).isoformat()
+        prev_map = dict(st.session_state.get("previsioni") or {})
+        prev_map[domani] = {"peso_previsto_kg": previsto, "delta_kg": round(delta, 2), "data": oggi, "fonte_giornata": fonte}
+        st.session_state["previsioni"] = prev_map
+        storico_sp = dict(st.session_state.get("storico_stress_peso") or {})
+        voce = dict(storico_sp.get(oggi) or {})
+        voce.update({
+            "data_giorno": oggi,
+            "stress": to_int(stress_val, 0),
+            "calorie_bruciate": to_int(cal_bruciate, 0),
+            "vino": vino_tot,
+            "fonte_giornata": fonte,
+            "peso_previsto_domani_kg": previsto,
+            "peso_previsto_kg": previsto,
+        })
+        storico_sp[oggi] = voce
+        st.session_state["storico_stress_peso"] = storico_sp
+        salva_gist({"previsioni": prev_map, "storico_stress_peso": storico_sp})
+    return risultato
+
+
+def sync_garmin_sommando_huawei():
+    garmin_client.clear()
+    c = garmin_client()
+    oggi = now_it().date().isoformat()
+    summary = c.get_user_summary(oggi) or {}
+    cal_gm = to_int(summary.get("activeKilocalories"), 0)
+    stress_gm = summary.get("averageStressLevel") or summary.get("mostRecentStressLevel")
+    bb_gm = summary.get("bodyBatteryMostRecentValue")
+
+    hw = get_huawei()
+    cal_hw = max(0, to_int(hw.get("calorie"), 0))
+    cal_tot = cal_gm + cal_hw
+
+    st.session_state["garmin_oggi"] = {
+        "data": oggi,
+        "calorie_attive": cal_gm,
+        "calorie_huawei_sommate": cal_hw,
+        "calorie_sommate_huawei": cal_tot,
+        "stress": stress_gm,
+        "body_battery": bb_gm,
+        "aggiornato": now_it().strftime("%H:%M")
+    }
+    salva_gist({"garmin_oggi": st.session_state["garmin_oggi"]})
+    return st.session_state["garmin_oggi"]
+
+
+def chiedi_coach(prompt_utente):
+    if not GEMINI_API_KEY:
+        return "GEMINI_API_KEY non configurata."
+    ai = genai.Client(api_key=GEMINI_API_KEY)
+    for mod in ("gemini-2.5-flash", "gemini-3.5-flash-lite"):
+        try:
+            r = ai.models.generate_content(model=mod, contents=prompt_utente)
+            if getattr(r, "text", None):
+                return r.text
+        except Exception:
+            continue
+    return "Analisi non disponibile al momento."
+
+
+oggi_str = now_it().date().isoformat()
+deficit = get_deficit()
+hw = get_huawei()
+gm = st.session_state.get("garmin_oggi") or {}
+if gm.get("data") != oggi_str:
+    gm = {}
+has_garmin = bool(gm)
+misure = get_misure()
+ultima = misure[0] if misure else {}
+peso_att = to_float(ultima.get("peso_kg"), None)
+peso_ieri = to_float(misure[1].get("peso_kg"), None) if len(misure) > 1 else None
+
+cal_hw = max(0, to_int(hw.get("calorie"), 0))
+cal_gm = max(0, to_int(gm.get("calorie_attive"), 0))
+cal_bruciate = (cal_gm + cal_hw) if has_garmin else cal_hw
+
+vino_p = max(0, to_int(hw.get("vino_pranzo"), 0))
+vino_c = max(0, to_int(hw.get("vino_cena"), 0))
+vino_tot = vino_p + vino_c
+kcal_vino = vino_tot * KCAL_VINO
+
+stress_eff = hw.get("stress") if hw.get("stress") is not None else gm.get("stress")
+bb_eff = gm.get("body_battery")
+
+bmr_oggi = int(round(10 * float(peso_att or 76.0) + 6.25 * ALTEZZA_CM - 5 * ETA_ATLETA + 5))
+assunte_previste = deficit + kcal_vino
+dispendio_totale = bmr_oggi + cal_bruciate
+bilancio_kcal = assunte_previste - dispendio_totale
+
+if st.session_state.get("_gist_sync_warn"):
+    st.caption(st.session_state["_gist_sync_warn"])
+if st.session_state.get("msg_garmin"):
+    st.caption(st.session_state["msg_garmin"])
+
+# 0. PRIME DUE VOCI: CALORIE TOTALI GIORNATA E PESO (COMPATTE SU PC E SMARTPHONE)
+col_top1, col_top2 = st.columns(2)
+
+with col_top1:
+    with st.form("form_deficit_top"):
+        c1, c2 = st.columns([1.4, 1.0])
+        nuovo_def = c1.number_input("Calorie (kcal)", min_value=0, max_value=5000, value=deficit, step=50)
+        with c2:
+            st.markdown('<div class="vs-btn-spacer"></div>', unsafe_allow_html=True)
+            if st.form_submit_button("Salva"):
+                set_deficit(nuovo_def)
+                st.rerun()
+
+with col_top2:
+    with st.form("form_peso_top"):
+        p1, p2 = st.columns([1.4, 1.0])
+        peso_in = p1.number_input("Peso (kg)", min_value=40.0, max_value=180.0, value=peso_att or 76.0, step=0.1, format="%.2f")
+        with p2:
+            st.markdown('<div class="vs-btn-spacer"></div>', unsafe_allow_html=True)
+            salva_peso_top = st.form_submit_button("Salva", type="primary")
+        invia_gm = st.checkbox("Invia anche a Garmin Connect", value=True)
+        if salva_peso_top:
+            _, ok_g, msg_g = salva_peso_e_misure(peso_in, invia_garmin=invia_gm)
+            st.session_state["msg_garmin"] = msg_g if ok_g else f"⚠️ {msg_g}"
+            peso_att = float(peso_in)
+            st.session_state["prev_domani"] = calcola_previsione_domani(
+                peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+            )
+            st.rerun()
+
+# 1. BILANCIO CALORIE GIORNATA
+if bilancio_kcal <= -200:
+    stato_lbl, col_term, bg_pill, txt_pill = f"DEFICIT {bilancio_kcal} kcal", "#059669", "#d1fae5", "#065f46"
+elif bilancio_kcal <= 0:
+    stato_lbl, col_term, bg_pill, txt_pill = f"LEGGERO DEFICIT {bilancio_kcal} kcal", "#d97706", "#fef3c7", "#92400e"
+else:
+    stato_lbl, col_term, bg_pill, txt_pill = f"SURPLUS +{bilancio_kcal} kcal", "#dc2626", "#fee2e2", "#991b1b"
+
+pos_perc = max(0.0, min(100.0, ((bilancio_kcal + 800.0) / 1600.0) * 100.0))
+
+st.markdown(
+    f'<div class="vs-card">'
+    f'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">'
+    f'<span class="vs-card-title" style="margin:0;">1. Bilancio Calorie Giornata</span>'
+    f'<span style="background:{bg_pill};color:{txt_pill};font-size:11.5px;font-weight:800;padding:3px 9px;border-radius:999px;">{stato_lbl}</span>'
+    f'</div>'
+    f'<div class="vs-grid-3">'
+    f'<div><div class="vs-stat-lbl">Previste + Vino</div><div class="vs-stat-val">{assunte_previste}</div></div>'
+    f'<div><div class="vs-stat-lbl">Attive Bruciate</div><div class="vs-stat-val vs-stat-val-green">+{cal_bruciate}</div></div>'
+    f'<div><div class="vs-stat-lbl">Bilancio</div><div class="vs-stat-val" style="color:{col_term} !important;">{bilancio_kcal:+d}</div></div>'
+    f'</div>'
+    f'<div style="position:relative;width:100%;height:13px;border-radius:999px;margin-top:11px;background:linear-gradient(90deg, #059669 0%, #34d399 35%, #fbbf24 50%, #f87171 75%, #dc2626 100%);">'
+    f'<div style="position:absolute;left:50%;top:-2px;width:2px;height:17px;background:#0f172a;opacity:0.45;"></div>'
+    f'<div style="position:absolute;left:calc({pos_perc:.1f}% - 7px);top:-3px;width:14px;height:19px;background:#0f172a;border:2px solid #ffffff;border-radius:6px;"></div>'
+    f'</div>'
+    f'<div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:700;color:#475569;margin-top:5px;">'
+    f'<span>Deficit (-800)</span><span>Pareggio (0)</span><span>Surplus (+800)</span>'
+    f'</div>'
+    f'</div>',
+    unsafe_allow_html=True
+)
+
+# 2. GARMIN E HUAWEI AFFIANCATI (SU PC) / IN COLONNA ORDINATA (SU SMARTPHONE)
+gm_ora = gm.get("aggiornato") or "--:--"
+bb_gm_txt = f"{to_int(gm.get('body_battery'))}%" if gm.get("body_battery") is not None else "--"
+stress_gm_txt = f"{to_int(gm.get('stress'))}" if gm.get("stress") is not None else "--"
+stress_hw_int = to_int(hw.get("stress"), 0)
+stress_hw_txt = f"{stress_hw_int}" if hw.get("stress") is not None else "--"
+hw_ora = (hw.get("aggiornato") or "--:--")[-5:]
+
+pct_hw_cal = max(0.0, min(100.0, (cal_hw / 1200.0) * 100.0))
+pct_hw_str = max(0.0, min(100.0, (stress_hw_int / 100.0) * 100.0))
+
+d_col1, d_col2 = st.columns(2)
+
+with d_col1:
+    st.markdown(
+        f'<div class="vs-device-card vs-device-gm">'
+        f'<div class="vs-device-head"><span>Garmin</span><span style="font-size:11px;color:#047857;">{gm_ora}</span></div>'
+        f'<div class="vs-device-row"><span>Inserimento calorie Garmin</span><b>{cal_gm} kcal</b></div>'
+        f'<div class="vs-device-row"><span>Stress</span><b>{stress_gm_txt}</b></div>'
+        f'<div class="vs-device-row"><span>Body Battery</span><b>{bb_gm_txt}</b></div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown('<div class="vs-sync-gap" style="height:8px;"></div>', unsafe_allow_html=True)
+    if st.button("Sincronizza Garmin", key="btn_sync_gm", type="primary"):
+        try:
+            res = sync_garmin_sommando_huawei()
+            st.session_state["msg_garmin"] = f"Inserimento calorie Garmin: {res['calorie_attive']} kcal + Huawei: {res['calorie_huawei_sommate']} kcal = {res['calorie_sommate_huawei']} kcal"
+            if peso_att is not None:
+                st.session_state["prev_domani"] = calcola_previsione_domani(
+                    peso_att, assunte_previste, res["calorie_sommate_huawei"],
+                    vino_tot, hw.get("stress") or res.get("stress"), res.get("body_battery"), has_garmin=True, salva=True
+                )
+            st.rerun()
+        except Exception as e:
+            st.error(f"Errore Garmin: {e}")
+            st.code(traceback.format_exc())
+
+with d_col2:
+    st.markdown(
+        f'<div class="vs-device-card vs-device-hw">'
+        f'<div class="vs-device-head"><span>Huawei</span><span style="font-size:11px;color:#4f46e5;">{hw_ora}</span></div>'
+        f'<div class="vs-device-row"><span>Inserimento calorie Huawei</span><b>{cal_hw} kcal</b></div>'
+        f'<div class="vs-device-row"><span>Stress</span><b>{stress_hw_txt}</b></div>'
+        f'<div class="vs-device-row"><span>Body Battery</span><b>N/D</b></div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown(
+        f'<div class="vs-hw-meter">'
+        f'<div class="vs-hw-meter-row"><span>Barra Calorie Huawei</span><span>{cal_hw} kcal</span></div>'
+        f'<div class="vs-hw-track"><div class="vs-hw-fill-cal" style="width:{pct_hw_cal:.1f}%;"></div></div>'
+        f'<div class="vs-hw-meter-row"><span>Barra Stress Huawei</span><span>{stress_hw_txt}/100</span></div>'
+        f'<div class="vs-hw-track"><div class="vs-hw-fill-str" style="width:{pct_hw_str:.1f}%;"></div></div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+    with st.form("form_huawei_box"):
+        hc1, hc2 = st.columns(2)
+        h_cal = hc1.number_input("Inserimento calorie Huawei", 0, 10000, cal_hw, 10, key="hw_cal_box")
+        h_str = hc2.number_input("Stress Huawei", 0, 100, stress_hw_int, 1, key="hw_str_box")
+        if st.form_submit_button("Salva Huawei"):
+            set_huawei(calorie=int(h_cal), stress=(int(h_str) if h_str > 0 else None))
+            if has_garmin:
+                gm_agg = dict(gm)
+                gm_agg["calorie_huawei_sommate"] = int(h_cal)
+                gm_agg["calorie_sommate_huawei"] = cal_gm + int(h_cal)
+                st.session_state["garmin_oggi"] = gm_agg
+                salva_gist({"garmin_oggi": gm_agg})
+            tot_agg = (cal_gm + int(h_cal)) if has_garmin else int(h_cal)
+            st.session_state["msg_garmin"] = f"Salvato inserimento calorie Huawei: {int(h_cal)} kcal (Garmin: {cal_gm} kcal)."
+            if peso_att is not None:
+                st.session_state["prev_domani"] = calcola_previsione_domani(
+                    peso_att, assunte_previste, tot_agg, vino_tot,
+                    int(h_str) if h_str > 0 else gm.get("stress"), bb_eff, has_garmin=has_garmin, salva=True
+                )
+            st.rerun()
+
+# 3. PREVISIONE PESO COMPATTA + DUE BARRE SEPARATE (1-100)
+prev_tuple = st.session_state.get("prev_domani")
+if prev_tuple is None and peso_att is not None:
+    prev_tuple = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=False)
+
+if prev_tuple:
+    prev_kg, prev_delta, corr_sp, n_camp, infl_rit, infl_fat, pct_rit, pct_fat, fonte_prev = prev_tuple
+    diff_75 = round(peso_att - PESO_TARGET, 2) if peso_att is not None else 0.0
+    confronto_ieri = f" • Ieri: {peso_ieri:.2f} ({peso_att - peso_ieri:+.2f})" if (peso_att is not None and peso_ieri is not None) else ""
+    st.markdown(
+        f'<div class="vs-card-dark">'
+        f'<div class="vs-eyebrow">Previsione peso domani • fonte {fonte_prev}</div>'
+        f'<div class="vs-big-num">{prev_kg:.2f} kg<span class="vs-pill-dark">{prev_delta:+.2f} kg</span></div>'
+        f'<div class="vs-sub-dark">Attuale: {peso_att:.2f} • Target 75 ({diff_75:+.2f}){confronto_ieri}</div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+else:
+    _, _, infl_rit, infl_fat, pct_rit, pct_fat = calcola_contributi_previsione(
+        76.0, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin
+    )
+    st.markdown(
+        '<div class="vs-card-dark">'
+        '<div class="vs-eyebrow">Previsione peso domani</div>'
+        '<div class="vs-big-num">--.-- kg<span class="vs-pill-dark">Inserisci peso</span></div>'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+st.markdown(
+    f'<div class="vs-split-card">'
+    f'<div style="margin-bottom:9px;">'
+    f'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;gap:6px;flex-wrap:wrap;">'
+    f'<span style="color:#4c1d95;">Barra Ritenzione (1–100): {infl_rit}/100</span>'
+    f'<span style="color:#475569;">Peso previsione: {pct_rit}%</span>'
+    f'</div>'
+    f'<div class="vs-bar-track"><div class="vs-bar-fill-rit" style="width:{infl_rit}%;"></div></div>'
+    f'</div>'
+    f'<div>'
+    f'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:800;gap:6px;flex-wrap:wrap;">'
+    f'<span style="color:#991b1b;">Barra Grasso (1–100): {infl_fat}/100</span>'
+    f'<span style="color:#475569;">Peso previsione: {pct_fat}%</span>'
+    f'</div>'
+    f'<div class="vs-bar-track"><div class="vs-bar-fill-fat" style="width:{infl_fat}%;"></div></div>'
+    f'</div>'
+    f'<div style="font-size:11px;color:#64748b;margin-top:6px;">'
+    f'{"Stima completa (Garmin + Huawei)" if has_garmin else "Stima parziale (senza Body Battery Garmin)"}'
+    f'</div>'
+    f'</div>',
+    unsafe_allow_html=True
+)
+
+# REPORT PREVISIONE VS PESO REALE
+righe_report = costruisci_report_previsioni()
+verificate = [r for r in righe_report if r["previsto"] is not None and r["reale"] is not None and r["scarto"] is not None]
+
+with st.expander("Report: Peso previsto vs Peso reale", expanded=bool(verificate)):
+    if verificate:
+        ultimo = verificate[0]
+        mae_tot = sum(abs(r["scarto"]) for r in verificate) / len(verificate)
+        sc_gm = [abs(r["scarto"]) for r in verificate if r["fonte"] == "garmin"]
+        sc_hw = [abs(r["scarto"]) for r in verificate if r["fonte"] == "huawei"]
+        mae_gm = f"{sum(sc_gm)/len(sc_gm):.2f}" if sc_gm else "--"
+        mae_hw = f"{sum(sc_hw)/len(sc_hw):.2f}" if sc_hw else "--"
+
+        st.markdown(
+            f'<div class="vs-grid-3" style="margin-bottom:8px;">'
+            f'<div><div class="vs-stat-lbl">Ultimo previsto</div><div class="vs-stat-val">{ultimo["previsto"]:.2f}</div></div>'
+            f'<div><div class="vs-stat-lbl">Peso reale</div><div class="vs-stat-val vs-stat-val-green">{ultimo["reale"]:.2f}</div></div>'
+            f'<div><div class="vs-stat-lbl">Scarto</div><div class="vs-stat-val">{ultimo["scarto"]:+.2f} kg</div></div>'
+            f'</div>'
+            f'<div style="font-size:11.5px;color:#475569;font-weight:700;margin-bottom:6px;">'
+            f'MAE tot: {mae_tot:.2f} kg • MAE Garmin: {mae_gm} kg • MAE Huawei: {mae_hw} kg'
+            f'</div>',
+            unsafe_allow_html=True
+        )
+        for r in righe_report[:7]:
+            p_s = f'{r["previsto"]:.2f}' if r["previsto"] is not None else "--"
+            r_s = f'{r["reale"]:.2f}' if r["reale"] is not None else "in attesa"
+            sc_s = f'{r["scarto"]:+.2f} kg' if r["scarto"] is not None else "--"
+            st.markdown(
+                f'<div class="vs-report-row">'
+                f'<span><b>{r["verifica"]}</b> <span style="color:#64748b;">({r["fonte"]})</span></span>'
+                f'<span>Prev: <b>{p_s}</b> • Reale: <b>{r_s}</b> • <b>{sc_s}</b></span>'
+                f'</div>',
+                unsafe_allow_html=True
+            )
+    else:
+        st.caption("Appena avrai almeno una previsione salvata e il peso reale del giorno dopo, qui comparirà il confronto.")
+
+    if peso_att is not None and st.button("Aggiorna confronto con peso di oggi", key="btn_agg_report"):
+        aggiorna_verifica_peso_reale(oggi_str, peso_att)
+        st.rerun()
+
+# MISURE DEL CORPO (RIASSUNTO COMPATTO + MODIFICA IN TENDINA)
+st.markdown(
+    f'<div class="vs-card">'
+    f'<div class="vs-card-title">Misure del corpo</div>'
+    f'<div class="vs-grid-4">'
+    f'<div><div class="vs-stat-lbl">Vita</div><div class="vs-stat-val">{ultima.get("vita_cm") or "--"}</div></div>'
+    f'<div><div class="vs-stat-lbl">Addome</div><div class="vs-stat-val">{ultima.get("addome_cm") or "--"}</div></div>'
+    f'<div><div class="vs-stat-lbl">Polso</div><div class="vs-stat-val">{ultima.get("polso_cm") or "--"}</div></div>'
+    f'<div><div class="vs-stat-lbl">Collo</div><div class="vs-stat-val">{ultima.get("collo_cm") or "--"}</div></div>'
+    f'</div></div>',
+    unsafe_allow_html=True
+)
+with st.expander("Aggiorna misure del corpo", expanded=False):
+    with st.form("form_misure"):
+        c1, c2 = st.columns(2)
+        v_in = c1.number_input("Vita", 0.0, 160.0, float(ultima.get("vita_cm") or 0.0), 0.5)
+        a_in = c2.number_input("Addome", 0.0, 160.0, float(ultima.get("addome_cm") or 0.0), 0.5)
+        c3, c4 = st.columns(2)
+        p_in = c3.number_input("Polso", 0.0, 40.0, float(ultima.get("polso_cm") or 0.0), 0.5)
+        cl_in = c4.number_input("Collo", 0.0, 60.0, float(ultima.get("collo_cm") or 0.0), 0.5)
+        if st.form_submit_button("Salva misure"):
+            salva_peso_e_misure(peso_att or 76.0, v_in, a_in, p_in, cl_in, invia_garmin=False)
+            st.rerun()
+
+# BICCHIERI DI VINO
+with st.form("form_vino"):
+    st.markdown("**Bicchieri di vino**")
+    vc1, vc2 = st.columns(2)
+    vp_in = vc1.number_input("Pranzo", 0, 10, vino_p, 1)
+    vc_in = vc2.number_input("Cena", 0, 10, vino_c, 1)
+    if st.form_submit_button("Salva vino"):
+        set_huawei(vino_pranzo=int(vp_in), vino_cena=int(vc_in))
+        if peso_att is not None:
+            st.session_state["prev_domani"] = calcola_previsione_domani(
+                peso_att, deficit + (int(vp_in) + int(vc_in)) * KCAL_VINO, cal_bruciate,
+                int(vp_in) + int(vc_in), stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+            )
+        st.rerun()
+
+# COACH + DOMANDE LIBERE
+c_coach, c_spiega = st.columns(2)
+if c_coach.button("Analisi Coach", type="primary"):
+    ora_now = now_it()
+    pasto_target = "CENA" if ora_now.hour >= 16 else "PRANZO"
+    with st.spinner("..."):
+        st.session_state["coach_txt"] = chiedi_coach(
+            f"{PROFILO_UTENTE}\nOra: {ora_now.strftime('%H:%M')} -> consiglia ESCLUSIVAMENTE per {pasto_target}.\n"
+            f"Calorie previste+vino: {assunte_previste} kcal • Bonus bruciate: +{cal_bruciate} kcal • Bilancio: {bilancio_kcal:+d} kcal.\n"
+            f"Influsso ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%), peso {peso_att} kg vs 75 kg."
+        )
+if c_spiega.button("Spiegazione giornata"):
+    with st.spinner("..."):
+        st.session_state["coach_txt"] = chiedi_coach(
+            f"{PROFILO_UTENTE}\nSintetizza in 4-5 righe la giornata: cibo {deficit}, vino {vino_tot} bicch., bruciate {cal_bruciate}, "
+            f"bilancio {bilancio_kcal:+d}, ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%)."
+        )
+if st.session_state.get("coach_txt"):
+    st.info(st.session_state["coach_txt"])
+
+with st.form("form_domanda_coach"):
+    st.markdown("**Fai una domanda al Coach**")
+    domanda_utente = st.text_area("Scrivi la tua domanda", placeholder="Es: oggi pesa di più il grasso o la ritenzione?", height=75, label_visibility="collapsed")
+    if st.form_submit_button("Invia domanda", type="primary"):
+        testo_dom = str(domanda_utente or "").strip()
+        if testo_dom:
+            with st.spinner("Rispondo..."):
+                st.session_state["risposta_domanda"] = chiedi_coach(
+                    f"{PROFILO_UTENTE}\nPeso {peso_att} kg, bilancio {bilancio_kcal:+d}, vino {vino_tot}, "
+                    f"ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%).\nDomanda: {testo_dom}"
+                )
+        else:
+            st.warning("Scrivi prima una domanda.")
+if st.session_state.get("risposta_domanda"):
+    st.info(st.session_state["risposta_domanda"])
+
+# CHIUSURA GIORNATA
+chiusa = bool(st.session_state.get("giornata_conclusa"))
+ora_chiusura = st.session_state.get("ora_chiusura") or now_it().strftime("%H:%M")
+if chiusa:
+    prev_dom = (st.session_state.get("previsioni") or {}).get((now_it().date() + timedelta(days=1)).isoformat(), {})
+    p_txt = f"{prev_dom['peso_previsto_kg']:.2f} kg ({prev_dom.get('delta_kg', 0):+.2f})" if prev_dom.get("peso_previsto_kg") is not None else "N/D"
+    st.markdown(f'<div class="vs-close-box">Giornata chiusa alle {ora_chiusura} — Previsione domani: {p_txt}</div>', unsafe_allow_html=True)
+
+cc1, cc2 = st.columns(2)
+if cc1.button("Chiudi Giornata", type="primary" if not chiusa else "secondary"):
+    ora_now = now_it().strftime("%H:%M")
+    st.session_state["giornata_conclusa"] = True
+    st.session_state["ora_chiusura"] = ora_now
+    if peso_att is not None:
+        st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=True)
+    salva_gist({"chiusura_giornata": {"data": oggi_str, "attiva": True, "ora": ora_now}})
+    st.rerun()
+
+if cc2.button("Annulla Giornata", type="primary" if chiusa else "secondary"):
+    st.session_state["giornata_conclusa"] = False
+    st.session_state["ora_chiusura"] = None
+    salva_gist({"chiusura_giornata": {"data": oggi_str, "attiva": False, "ora": None}})
+    st.rerun()
