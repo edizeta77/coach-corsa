@@ -884,7 +884,7 @@ if st.session_state.get("_gist_sync_warn"):
 if st.session_state.get("msg_garmin"):
     st.caption(st.session_state["msg_garmin"])
 
-# 0. PRIME DUE VOCI: CALORIE PREVISTE E INSERISCI PESO
+# 0. PRIME DUE VOCI: CALORIE TOTALI GIORNATA E INSERISCI PESO
 col_top1, col_top2 = st.columns(2)
 
 with col_top1:
@@ -956,7 +956,7 @@ with d_col1:
     st.markdown(
         f'<div class="vs-device-card vs-device-gm">'
         f'<div class="vs-device-head"><span>Garmin</span><span style="font-size:11px;color:#047857;">{gm_ora}</span></div>'
-        f'<div class="vs-device-row"><span>Kcal attive</span><b>{cal_gm} kcal</b></div>'
+        f'<div class="vs-device-row"><span>Inserimento calorie Garmin</span><b>{cal_gm} kcal</b></div>'
         f'<div class="vs-device-row"><span>Stress</span><b>{stress_gm_txt}</b></div>'
         f'<div class="vs-device-row"><span>Body Battery</span><b>{bb_gm_txt}</b></div>'
         f'</div>',
@@ -966,7 +966,7 @@ with d_col1:
     if st.button("Sincronizza Garmin", key="btn_sync_gm", type="primary"):
         try:
             res = sync_garmin_sommando_huawei()
-            st.session_state["msg_garmin"] = f"Garmin {res['calorie_attive']} + Huawei {res['calorie_huawei_sommate']} = {res['calorie_sommate_huawei']} kcal"
+            st.session_state["msg_garmin"] = f"Inserimento calorie Garmin: {res['calorie_attive']} kcal + Huawei: {res['calorie_huawei_sommate']} kcal = {res['calorie_sommate_huawei']} kcal"
             if peso_att is not None:
                 st.session_state["prev_domani"] = calcola_previsione_domani(
                     peso_att, assunte_previste, res["calorie_sommate_huawei"],
@@ -981,7 +981,7 @@ with d_col2:
     st.markdown(
         f'<div class="vs-device-card vs-device-hw">'
         f'<div class="vs-device-head"><span>Huawei</span><span style="font-size:11px;color:#4f46e5;">{hw_ora}</span></div>'
-        f'<div class="vs-device-row"><span>Kcal attive</span><b>{cal_hw} kcal</b></div>'
+        f'<div class="vs-device-row"><span>Inserimento calorie Huawei</span><b>{cal_hw} kcal</b></div>'
         f'<div class="vs-device-row"><span>Stress</span><b>{stress_hw_txt}</b></div>'
         f'<div class="vs-device-row"><span>Body Battery</span><b>N/D</b></div>'
         f'</div>',
@@ -989,17 +989,17 @@ with d_col2:
     )
     st.markdown(
         f'<div class="vs-hw-meter">'
-        f'<div class="vs-hw-meter-row"><span>Barra Calorie HW</span><span>{cal_hw} kcal</span></div>'
+        f'<div class="vs-hw-meter-row"><span>Barra Calorie Huawei</span><span>{cal_hw} kcal</span></div>'
         f'<div class="vs-hw-track"><div class="vs-hw-fill-cal" style="width:{pct_hw_cal:.1f}%;"></div></div>'
-        f'<div class="vs-hw-meter-row"><span>Barra Stress HW</span><span>{stress_hw_txt}/100</span></div>'
+        f'<div class="vs-hw-meter-row"><span>Barra Stress Huawei</span><span>{stress_hw_txt}/100</span></div>'
         f'<div class="vs-hw-track"><div class="vs-hw-fill-str" style="width:{pct_hw_str:.1f}%;"></div></div>'
         f'</div>',
         unsafe_allow_html=True
     )
     with st.form("form_huawei_box"):
         hc1, hc2 = st.columns(2)
-        h_cal = hc1.number_input("Kcal Huawei", 0, 10000, cal_hw, 10, key="hw_cal_box")
-        h_str = hc2.number_input("Stress HW", 0, 100, stress_hw_int, 1, key="hw_str_box")
+        h_cal = hc1.number_input("Inserimento calorie Huawei", 0, 10000, cal_hw, 10, key="hw_cal_box")
+        h_str = hc2.number_input("Stress Huawei", 0, 100, stress_hw_int, 1, key="hw_str_box")
         if st.form_submit_button("Salva Huawei"):
             set_huawei(calorie=int(h_cal), stress=(int(h_str) if h_str > 0 else None))
             if has_garmin:
@@ -1009,6 +1009,7 @@ with d_col2:
                 st.session_state["garmin_oggi"] = gm_agg
                 salva_gist({"garmin_oggi": gm_agg})
             tot_agg = (cal_gm + int(h_cal)) if has_garmin else int(h_cal)
+            st.session_state["msg_garmin"] = f"Salvato inserimento calorie Huawei: {int(h_cal)} kcal (Garmin: {cal_gm} kcal)."
             if peso_att is not None:
                 st.session_state["prev_domani"] = calcola_previsione_domani(
                     peso_att, assunte_previste, tot_agg, vino_tot,
