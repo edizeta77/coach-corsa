@@ -261,6 +261,41 @@ div[data-baseweb="base-input"] input,
     background: linear-gradient(90deg, #f59e0b, #dc2626);
     border-radius: 999px;
 }
+.vs-rec-divider {
+    border-top: 1px dashed #cbd5e1;
+    margin: 10px 0 9px 0;
+}
+.vs-rec-track {
+    position: relative;
+    width: 100%;
+    height: 12px;
+    border-radius: 999px;
+    margin-top: 6px;
+    background: linear-gradient(90deg, #dc2626 0%, #f59e0b 48%, #059669 100%);
+}
+.vs-rec-mask {
+    position: absolute;
+    right: 0;
+    top: 0;
+    height: 100%;
+    background: rgba(226, 232, 240, 0.85);
+}
+.vs-rec-marker {
+    position: absolute;
+    top: -3px;
+    width: 12px;
+    height: 18px;
+    background: #0f172a;
+    border: 2px solid #ffffff;
+    border-radius: 5px;
+}
+.vs-rec-pill {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
 
 .vs-grid-3 {
     display: grid;
@@ -427,6 +462,7 @@ SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
 HUAWEI_FILE = "huawei_manuale.json"
 DEFICIT_FILE = "deficit_giornaliero.json"
+CORSE_FILE = "corse_recenti.json"
 GIST_FILENAME = "diario_atletico_stato.json"
 
 GIST_ID = str(st.secrets.get("GIST_ID", "") or "").strip()
@@ -451,6 +487,19 @@ def now_it():
 def ts_it(dt=None):
     ref = dt or now_it()
     return ref.astimezone(TZ_ITALIA).strftime("%Y-%m-%d %H:%M")
+
+
+def parse_dt_it(s):
+    if not s:
+        return None
+    testo = str(s).replace("T", " ").strip()[:19]
+    try:
+        return datetime.strptime(testo, "%Y-%m-%d %H:%M:%S").replace(tzinfo=TZ_ITALIA)
+    except Exception:
+        try:
+            return datetime.strptime(testo[:16], "%Y-%m-%d %H:%M").replace(tzinfo=TZ_ITALIA)
+        except Exception:
+            return None
 
 
 def to_float(v, default=None):
@@ -617,6 +666,8 @@ def init_stato_da_gist():
     gm_g = g.get("garmin_oggi")
     if isinstance(gm_g, dict) and gm_g.get("data") == oggi:
         st.session_state["garmin_oggi"] = gm_g
+    if isinstance(g.get("corse_recenti"), list):
+        st.session_state["corse_recenti"] = g["corse_recenti"]
     if isinstance(g.get("previsioni"), dict):
         st.session_state["previsioni"] = g["previsioni"]
     if isinstance(g.get("storico_stress_peso"), dict):
@@ -702,6 +753,28 @@ def get_misure():
         except Exception:
             pass
     return []
+
+
+def get_corse_recenti():
+    if isinstance(st.session_state.get("corse_recenti"), list):
+        return st.session_state["corse_recenti"]
+    if os.path.exists(CORSE_FILE):
+        try:
+            d = json.load(open(CORSE_FILE, encoding="utf-8"))
+            if isinstance(d, list):
+                st.session_state["corse_recenti"] = d
+                return d
+        except Exception:
+            pass
+    return []
+
+
+def salva_corse_recenti_locale(lista_corse):
+    st.session_state["corse_recenti"] = lista_corse
+    try:
+        json.dump(lista_corse, open(CORSE_FILE, "w", encoding="utf-8"), indent=2)
+    except Exception:
+        pass
 
 
 def aggiorna_verifica_peso_reale(data_str, peso_kg):
@@ -801,6 +874,141 @@ def calcola_contributi_previsione(peso_kg, assunte_previste, cal_bruciate, vino_
     influsso_fat = int(max(1, min(100, round(min(100.0, abs(delta_grasso) * 280.0 + (20 if delta_grasso > 0 else 5))))))
 
     return delta_grasso, delta_acqua, influsso_rit, influsso_fat, pct_rit, pct_fat
+
+
+def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin):
+    adesso = now_it()
+    pen_corse_raw = 0.0
+    dettagli_corse = []
+
+    for c in (corse_recenti or []):
+        if not isinstance(c, dict):
+            continue
+        dt_start = parse_dt_it(c.get("start_local"))
+        if dt_start is None:
+            continue
+        durata_min = max(0.0, to_float(c.get("durata_min"), 0.0))
+        distanza_km = max(0.0, to_float(c.get("distanza_km"), 0.0))
+        if durata_min <= 0 and distanza_km <= 0:
+            continue
+
+        dt_fine = dt_start + timedelta(minutes=durata_min)
+        ore_passate = max(0.0, (adesso - dt_fine).total_seconds() / 3600.0)
+        if ore_passate > 72.0:
+            continue
+
+        te = to_float(c.get("aerobic_te"), 0.0)
+        avg_hr = to_float(c.get("avg_hr"), 0.0)
+        max_hr = to_float(c.get("max_hr"), 0.0)
+
+        if te and te > 0:
+            bonus_int = te * 4.0
+        elif avg_hr and avg_hr > 0:
+            fc_rif = max(220.0 - ETA_ATLETA, max_hr or 0.0)
+            pct_fc = avg_hr / fc_rif
+            if pct_fc >= 0.85:
+                bonus_int = 14.0
+            elif pct_fc >= 0.78:
+                bonus_int = 9.0
+            elif pct_fc >= 0.70:
+                bonus_int = 5.0
+            else:
+                bonus_int = 2.0
+        else:
+            bonus_int = 4.0
+
+        fatica_iniziale = min(58.0, (durata_min * 0.45) + (distanza_km * 1.5) + bonus_int)
+        ore_smaltimento = max(20.0, min(64.0, fatica_iniziale * 1.15))
+        residuo = fatica_iniziale * max(0.0, 1.0 - (ore_passate / ore_smaltimento))
+
+        if residuo >= 1.0:
+            pen_corse_raw += residuo
+            data_breve = dt_start.strftime("%d/%m")
+            dettagli_corse.append((
+                ore_passate,
+                f"Corsa {data_breve} ({distanza_km:.1f} km, {int(round(durata_min))} min): -{int(round(residuo))}%"
+            ))
+
+    pen_corse = int(min(65, round(pen_corse_raw)))
+    dettagli_corse.sort(key=lambda x: x[0])
+
+    # Stress: se inserito su Huawei oggi, indica che l'utente sta usando Huawei (priorità a stress Huawei)
+    stress_hw = to_float(hw.get("stress"), None)
+    stress_gm = to_float(gm.get("stress"), None) if has_garmin else None
+    sta_usando_hw_stress = stress_hw is not None
+
+    if sta_usando_hw_stress:
+        stress_val = int(round(stress_hw))
+        fonte_stress = "Huawei"
+    elif stress_gm is not None:
+        stress_val = int(round(stress_gm))
+        fonte_stress = "Garmin"
+    else:
+        stress_val = None
+        fonte_stress = None
+
+    pen_stress = 0
+    if stress_val is not None:
+        if stress_val >= SOGLIA_STRESS_CRITICA:
+            pen_stress = int(min(22, round(10 + (stress_val - SOGLIA_STRESS_CRITICA) * 0.4)))
+        elif stress_val >= 31:
+            pen_stress = int(min(10, round(3 + (stress_val - 31) * 0.5)))
+
+    # Body Battery Garmin: ignorata se oggi stai usando Huawei (stress Huawei inserito) o se Garmin non è sincronizzato oggi
+    bb_val = to_float(gm.get("body_battery"), None) if (has_garmin and not sta_usando_hw_stress) else None
+    pen_bb = 0
+    if bb_val is not None:
+        b_int = int(round(bb_val))
+        if b_int <= SOGLIA_BB_CRITICA:
+            pen_bb = 16
+        elif b_int <= SOGLIA_BB_ATTENZIONE:
+            pen_bb = 9
+        elif b_int < 70:
+            pen_bb = 4
+
+    pct = int(max(0, min(100, round(100 - pen_corse - pen_stress - pen_bb))))
+
+    if pct < 40:
+        stato, bg_pill, txt_pill = "Stanchezza alta", "#fee2e2", "#991b1b"
+    elif pct < 70:
+        stato, bg_pill, txt_pill = "Recupero parziale", "#fef3c7", "#92400e"
+    else:
+        stato, bg_pill, txt_pill = "Recupero completato", "#d1fae5", "#065f46"
+
+    parti = []
+    if dettagli_corse:
+        parti.append(dettagli_corse[0][1])
+    else:
+        parti.append("Nessuna corsa nelle ultime 72 ore")
+
+    if fonte_stress == "Huawei":
+        parti.append(f"Stress HW {stress_val}" + (f" (-{pen_stress}%)" if pen_stress > 0 else ""))
+    elif fonte_stress == "Garmin":
+        parti.append(f"Stress GM {stress_val}" + (f" (-{pen_stress}%)" if pen_stress > 0 else ""))
+    else:
+        parti.append("Stress di oggi non inserito")
+
+    if bb_val is not None:
+        ora_gm = gm.get("aggiornato") or "--:--"
+        parti.append(f"BB Garmin {int(round(bb_val))}% ({ora_gm})" + (f" (-{pen_bb}%)" if pen_bb > 0 else ""))
+        tipo_stima = "Stima completa (Garmin di oggi)"
+    elif sta_usando_hw_stress:
+        tipo_stima = "Stima parziale (corsa Garmin + stress Huawei, senza Body Battery aggiornata)"
+    else:
+        tipo_stima = "Stima base (solo corse Garmin salvate)"
+
+    return {
+        "pct": pct,
+        "stato": stato,
+        "bg_pill": bg_pill,
+        "txt_pill": txt_pill,
+        "pen_corse": pen_corse,
+        "pen_stress": pen_stress,
+        "pen_bb": pen_bb,
+        "riepilogo": " • ".join(parti),
+        "tipo_stima": tipo_stima,
+        "ultima_corsa": dettagli_corse[0][1] if dettagli_corse else "nessuna corsa recente",
+    }
 
 
 @st.cache_resource
@@ -913,14 +1121,82 @@ def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot,
     return risultato
 
 
+def scarica_corse_recenti_garmin(client, oggi_date):
+    start_str = (oggi_date - timedelta(days=4)).isoformat()
+    end_str = oggi_date.isoformat()
+    raw_list = []
+    err_msg = None
+
+    try:
+        raw_list = client.get_activities_by_date(start_str, end_str) or []
+    except Exception:
+        try:
+            raw_list = client.get_activities(0, 12) or []
+        except Exception as e:
+            err_msg = f"Impossibile leggere le corse Garmin: {e}"
+            raw_list = []
+
+    esistenti = {}
+    for c in get_corse_recenti():
+        if isinstance(c, dict):
+            k = str(c.get("id") or c.get("start_local") or "")
+            if k:
+                esistenti[k] = c
+
+    nuove_trovate = 0
+    for act in raw_list:
+        if not isinstance(act, dict):
+            continue
+        act_type = act.get("activityType")
+        if isinstance(act_type, dict):
+            type_key = str(act_type.get("typeKey") or "").lower()
+        else:
+            type_key = str(act_type or "").lower()
+        if "running" not in type_key and "run" != type_key:
+            continue
+
+        start_local = str(act.get("startTimeLocal") or "").strip()
+        dt_start = parse_dt_it(start_local)
+        if dt_start is None:
+            continue
+        if (now_it() - dt_start).total_seconds() > 7 * 86400:
+            continue
+
+        act_id = str(act.get("activityId") or start_local)
+        esistenti[act_id] = {
+            "id": act_id,
+            "start_local": start_local[:19],
+            "tipo": type_key,
+            "distanza_km": round(max(0.0, to_float(act.get("distance"), 0.0)) / 1000.0, 2),
+            "durata_min": round(max(0.0, to_float(act.get("duration"), 0.0)) / 60.0, 1),
+            "avg_hr": to_int(act.get("averageHR"), 0) or None,
+            "max_hr": to_int(act.get("maxHR"), 0) or None,
+            "aerobic_te": round(to_float(act.get("aerobicTrainingEffect"), 0.0), 1) or None,
+            "calorie": to_int(act.get("calories"), 0),
+        }
+        nuove_trovate += 1
+
+    filtrate = []
+    for c in esistenti.values():
+        dt_start = parse_dt_it(c.get("start_local"))
+        if dt_start is not None and (now_it() - dt_start).total_seconds() <= 7 * 86400:
+            filtrate.append(c)
+    filtrate.sort(key=lambda x: str(x.get("start_local") or ""), reverse=True)
+    return filtrate, nuove_trovate, err_msg
+
+
 def sync_garmin_sommando_huawei():
     garmin_client.clear()
     c = garmin_client()
-    oggi = now_it().date().isoformat()
+    oggi_date = now_it().date()
+    oggi = oggi_date.isoformat()
     summary = c.get_user_summary(oggi) or {}
     cal_gm = to_int(summary.get("activeKilocalories"), 0)
     stress_gm = summary.get("averageStressLevel") or summary.get("mostRecentStressLevel")
     bb_gm = summary.get("bodyBatteryMostRecentValue")
+
+    corse_agg, n_corse, err_corse = scarica_corse_recenti_garmin(c, oggi_date)
+    salva_corse_recenti_locale(corse_agg)
 
     hw = get_huawei()
     cal_hw = max(0, to_int(hw.get("calorie"), 0))
@@ -935,8 +1211,8 @@ def sync_garmin_sommando_huawei():
         "body_battery": bb_gm,
         "aggiornato": now_it().strftime("%H:%M")
     }
-    salva_gist({"garmin_oggi": st.session_state["garmin_oggi"]})
-    return st.session_state["garmin_oggi"]
+    salva_gist({"garmin_oggi": st.session_state["garmin_oggi"], "corse_recenti": corse_agg})
+    return st.session_state["garmin_oggi"], n_corse, err_corse
 
 
 def chiedi_coach(prompt_utente):
@@ -960,6 +1236,7 @@ gm = st.session_state.get("garmin_oggi") or {}
 if gm.get("data") != oggi_str:
     gm = {}
 has_garmin = bool(gm)
+corse_recenti = get_corse_recenti()
 misure = get_misure()
 ultima = misure[0] if misure else {}
 peso_att = to_float(ultima.get("peso_kg"), None)
@@ -981,6 +1258,8 @@ bmr_oggi = int(round(10 * float(peso_att or 76.0) + 6.25 * ALTEZZA_CM - 5 * ETA_
 assunte_previste = deficit + kcal_vino
 dispendio_totale = bmr_oggi + cal_bruciate
 bilancio_kcal = assunte_previste - dispendio_totale
+
+rec = calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin)
 
 if st.session_state.get("_gist_sync_warn"):
     st.caption(st.session_state["_gist_sync_warn"])
@@ -1075,8 +1354,12 @@ with d_col1:
     st.markdown('<div class="vs-sync-gap" style="height:8px;"></div>', unsafe_allow_html=True)
     if st.button("Sincronizza Garmin", key="btn_sync_gm", type="primary"):
         try:
-            res = sync_garmin_sommando_huawei()
-            st.session_state["msg_garmin"] = f"Inserimento calorie Garmin: {res['calorie_attive']} kcal + Huawei: {res['calorie_huawei_sommate']} kcal = {res['calorie_sommate_huawei']} kcal"
+            res, n_corse, err_corse = sync_garmin_sommando_huawei()
+            extra = f" • Corse lette: {n_corse}" if err_corse is None else f" • ⚠️ {err_corse}"
+            st.session_state["msg_garmin"] = (
+                f"Inserimento calorie Garmin: {res['calorie_attive']} kcal + Huawei: {res['calorie_huawei_sommate']} kcal "
+                f"= {res['calorie_sommate_huawei']} kcal{extra}"
+            )
             if peso_att is not None:
                 st.session_state["prev_domani"] = calcola_previsione_domani(
                     peso_att, assunte_previste, res["calorie_sommate_huawei"],
@@ -1127,7 +1410,7 @@ with d_col2:
                 )
             st.rerun()
 
-# 3. PREVISIONE PESO COMPATTA + DUE BARRE SEPARATE (1-100)
+# 3. PREVISIONE PESO COMPATTA + BARRE RITENZIONE / GRASSO + BARRA RECUPERO FISICO
 prev_tuple = st.session_state.get("prev_domani")
 if prev_tuple is None and peso_att is not None:
     prev_tuple = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=False)
@@ -1156,6 +1439,11 @@ else:
         unsafe_allow_html=True
     )
 
+rec_pct = rec["pct"]
+rec_mask_w = max(0, 100 - rec_pct)
+rec_mask_radius = "999px" if rec_mask_w >= 100 else "0 999px 999px 0"
+rec_marker_left = max(2.0, min(98.0, float(rec_pct)))
+
 st.markdown(
     f'<div class="vs-split-card">'
     f'<div style="margin-bottom:9px;">'
@@ -1173,8 +1461,22 @@ st.markdown(
     f'<div class="vs-bar-track"><div class="vs-bar-fill-fat" style="width:{infl_fat}%;"></div></div>'
     f'</div>'
     f'<div style="font-size:11px;color:#64748b;margin-top:6px;">'
-    f'{"Stima completa (Garmin + Huawei)" if has_garmin else "Stima parziale (senza Body Battery Garmin)"}'
+    f'{"Stima peso completa (Garmin + Huawei)" if has_garmin else "Stima peso parziale (senza Body Battery Garmin)"}'
     f'</div>'
+    f'<div class="vs-rec-divider"></div>'
+    f'<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:800;gap:6px;flex-wrap:wrap;">'
+    f'<span style="color:#0f172a;">Recupero fisico: {rec_pct}%</span>'
+    f'<span class="vs-rec-pill" style="background:{rec["bg_pill"]};color:{rec["txt_pill"]};">{rec["stato"]}</span>'
+    f'</div>'
+    f'<div class="vs-rec-track">'
+    f'<div class="vs-rec-mask" style="width:{rec_mask_w}%;border-radius:{rec_mask_radius};"></div>'
+    f'<div class="vs-rec-marker" style="left:calc({rec_marker_left:.1f}% - 6px);"></div>'
+    f'</div>'
+    f'<div style="display:flex;justify-content:space-between;font-size:10px;font-weight:700;color:#475569;margin-top:4px;">'
+    f'<span>0% Stanchezza</span><span>50%</span><span>100% Recuperato</span>'
+    f'</div>'
+    f'<div style="font-size:11px;color:#334155;margin-top:5px;font-weight:600;">{rec["riepilogo"]}</div>'
+    f'<div style="font-size:10.5px;color:#64748b;margin-top:2px;">{rec["tipo_stima"]}</div>'
     f'</div>',
     unsafe_allow_html=True
 )
@@ -1269,13 +1571,15 @@ if c_coach.button("Analisi Coach", type="primary"):
         st.session_state["coach_txt"] = chiedi_coach(
             f"{PROFILO_UTENTE}\nOra: {ora_now.strftime('%H:%M')} -> consiglia ESCLUSIVAMENTE per {pasto_target}.\n"
             f"Calorie previste+vino: {assunte_previste} kcal • Bonus bruciate: +{cal_bruciate} kcal • Bilancio: {bilancio_kcal:+d} kcal.\n"
-            f"Influsso ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%), peso {peso_att} kg vs 75 kg."
+            f"Influsso ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%), "
+            f"recupero fisico {rec_pct}% ({rec['stato']}, {rec['ultima_corsa']}), peso {peso_att} kg vs 75 kg."
         )
 if c_spiega.button("Spiegazione giornata"):
     with st.spinner("..."):
         st.session_state["coach_txt"] = chiedi_coach(
             f"{PROFILO_UTENTE}\nSintetizza in 4-5 righe la giornata: cibo {deficit}, vino {vino_tot} bicch., bruciate {cal_bruciate}, "
-            f"bilancio {bilancio_kcal:+d}, ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%)."
+            f"bilancio {bilancio_kcal:+d}, ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%), "
+            f"recupero fisico {rec_pct}% ({rec['ultima_corsa']})."
         )
 if st.session_state.get("coach_txt"):
     st.info(st.session_state["coach_txt"])
@@ -1289,7 +1593,8 @@ with st.form("form_domanda_coach"):
             with st.spinner("Rispondo..."):
                 st.session_state["risposta_domanda"] = chiedi_coach(
                     f"{PROFILO_UTENTE}\nPeso {peso_att} kg, bilancio {bilancio_kcal:+d}, vino {vino_tot}, "
-                    f"ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%).\nDomanda: {testo_dom}"
+                    f"ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%), "
+                    f"recupero fisico {rec_pct}% ({rec['stato']}, {rec['ultima_corsa']}).\nDomanda: {testo_dom}"
                 )
         else:
             st.warning("Scrivi prima una domanda.")
