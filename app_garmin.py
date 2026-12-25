@@ -49,8 +49,8 @@ label, .stCaption, [data-testid="stCaptionContainer"] {
     background: #ffffff !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 16px !important;
-    padding: 14px 16px !important;
-    margin-bottom: 12px !important;
+    padding: 12px 14px !important;
+    margin-bottom: 10px !important;
     overflow: visible !important;
 }
 
@@ -64,7 +64,7 @@ textarea {
 }
 div[data-baseweb="input"],
 div[data-baseweb="base-input"] {
-    min-height: 44px !important;
+    min-height: 42px !important;
 }
 div[data-baseweb="input"] input,
 div[data-baseweb="base-input"] input,
@@ -76,7 +76,7 @@ div[data-baseweb="base-input"] input,
     -webkit-text-fill-color: #0f172a !important;
     font-weight: 600 !important;
     opacity: 1 !important;
-    padding: 9px 12px !important;
+    padding: 8px 10px !important;
 }
 [data-testid="stNumberInput"] button {
     background-color: #e2e8f0 !important;
@@ -119,7 +119,6 @@ div[data-baseweb="base-input"] input,
     border: 1px solid #cbd5e1;
     border-radius: 16px;
     padding: 13px 15px;
-    height: 100%;
     box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
 }
 .vs-device-gm { border-top: 4px solid #059669; }
@@ -140,6 +139,41 @@ div[data-baseweb="base-input"] input,
     border-bottom: 1px dashed #e2e8f0;
 }
 .vs-device-row:last-child { border-bottom: none; }
+
+.vs-hw-meter {
+    background: #f8fafc;
+    border: 1px solid #c7d2fe;
+    border-radius: 14px;
+    padding: 10px 12px;
+    margin: 8px 0 8px 0;
+}
+.vs-hw-meter-row {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #312e81 !important;
+    margin-bottom: 4px;
+}
+.vs-hw-track {
+    width: 100%;
+    height: 8px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 8px;
+}
+.vs-hw-track:last-child { margin-bottom: 0; }
+.vs-hw-fill-cal {
+    height: 100%;
+    background: linear-gradient(90deg, #4f46e5, #06b6d4);
+    border-radius: 999px;
+}
+.vs-hw-fill-str {
+    height: 100%;
+    background: linear-gradient(90deg, #10b981, #f59e0b, #ef4444);
+    border-radius: 999px;
+}
 
 .vs-card-dark {
     background: linear-gradient(145deg, #0f172a 0%, #064e3b 100%);
@@ -258,7 +292,7 @@ div[data-baseweb="base-input"] input,
 }
 div.stButton > button, div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
-    min-height: 44px;
+    min-height: 42px;
     border-radius: 999px;
     font-weight: 700;
     background: #0f172a !important;
@@ -419,7 +453,6 @@ def carica_gist(forza=False):
 
 
 def salva_gist(patch):
-    """Merge sicuro: unisce dizionari storici invece di sovrascriverli e aggiorna revisione."""
     remoto = carica_gist(forza=True) or {}
     locale = st.session_state.get("_gist_cache") or {}
     base = dict(remoto) if remoto else dict(locale)
@@ -439,8 +472,7 @@ def salva_gist(patch):
         if k not in ("storico_huawei", "previsioni", "storico_stress_peso"):
             base[k] = v
 
-    rev = to_int(base.get("_gist_rev"), 0) + 1
-    base["_gist_rev"] = rev
+    base["_gist_rev"] = to_int(base.get("_gist_rev"), 0) + 1
     base["ultimo_aggiornamento"] = ts_it()
     st.session_state["_gist_cache"] = base
 
@@ -653,7 +685,6 @@ def calcola_contributi_previsione(peso_kg, assunte_previste, cal_bruciate, vino_
         elif b_int <= SOGLIA_BB_ATTENZIONE:
             delta_acqua += 0.05
 
-    # Pesi 1-100 sulla previsione
     peso_acqua_raw = max(0.0, delta_acqua) * 260.0
     peso_grasso_raw = abs(delta_grasso) * 260.0
     tot_raw = peso_acqua_raw + peso_grasso_raw
@@ -853,7 +884,30 @@ if st.session_state.get("_gist_sync_warn"):
 if st.session_state.get("msg_garmin"):
     st.caption(st.session_state["msg_garmin"])
 
-# 1. BARRA CALORIE ALL'INIZIO
+# 0. PRIME DUE VOCI: CALORIE PREVISTE E INSERISCI PESO
+col_top1, col_top2 = st.columns(2)
+
+with col_top1:
+    with st.form("form_deficit_top"):
+        nuovo_def = st.number_input("Calorie previste giornata (kcal)", min_value=0, max_value=5000, value=deficit, step=50)
+        if st.form_submit_button("Salva calorie previste"):
+            set_deficit(nuovo_def)
+            st.rerun()
+
+with col_top2:
+    with st.form("form_peso_top"):
+        peso_in = st.number_input("Inserisci peso (kg)", min_value=40.0, max_value=180.0, value=peso_att or 76.0, step=0.1, format="%.2f")
+        invia_gm = st.checkbox("Invia anche a Garmin Connect", value=True)
+        if st.form_submit_button("Salva peso", type="primary"):
+            _, ok_g, msg_g = salva_peso_e_misure(peso_in, invia_garmin=invia_gm)
+            st.session_state["msg_garmin"] = msg_g if ok_g else f"⚠️ {msg_g}"
+            peso_att = float(peso_in)
+            st.session_state["prev_domani"] = calcola_previsione_domani(
+                peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+            )
+            st.rerun()
+
+# 1. BILANCIO CALORIE GIORNATA
 if bilancio_kcal <= -200:
     stato_lbl, col_term, bg_pill, txt_pill = f"DEFICIT {bilancio_kcal} kcal", "#059669", "#d1fae5", "#065f46"
 elif bilancio_kcal <= 0:
@@ -885,14 +939,19 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# 2. BARRE GARMIN E HUAWEI AFFIANCATE E SIMMETRICHE
+# 2. GARMIN E HUAWEI AFFIANCATI + CONTROLLI ALLINEATI SOTTO CIASCUNA CASELLA
 gm_ora = gm.get("aggiornato") or "--:--"
 bb_gm_txt = f"{to_int(gm.get('body_battery'))}%" if gm.get("body_battery") is not None else "--"
 stress_gm_txt = f"{to_int(gm.get('stress'))}" if gm.get("stress") is not None else "--"
-stress_hw_txt = f"{to_int(hw.get('stress'))}" if hw.get("stress") is not None else "--"
+stress_hw_int = to_int(hw.get("stress"), 0)
+stress_hw_txt = f"{stress_hw_int}" if hw.get("stress") is not None else "--"
 hw_ora = (hw.get("aggiornato") or "--:--")[-5:]
 
+pct_hw_cal = max(0.0, min(100.0, (cal_hw / 1200.0) * 100.0))
+pct_hw_str = max(0.0, min(100.0, (stress_hw_int / 100.0) * 100.0))
+
 d_col1, d_col2 = st.columns(2)
+
 with d_col1:
     st.markdown(
         f'<div class="vs-device-card vs-device-gm">'
@@ -903,19 +962,7 @@ with d_col1:
         f'</div>',
         unsafe_allow_html=True
     )
-with d_col2:
-    st.markdown(
-        f'<div class="vs-device-card vs-device-hw">'
-        f'<div class="vs-device-head"><span>Huawei</span><span style="font-size:11px;color:#4f46e5;">{hw_ora}</span></div>'
-        f'<div class="vs-device-row"><span>Kcal attive</span><b>{cal_hw} kcal</b></div>'
-        f'<div class="vs-device-row"><span>Stress</span><b>{stress_hw_txt}</b></div>'
-        f'<div class="vs-device-row"><span>Body Battery</span><b>N/D</b></div>'
-        f'</div>',
-        unsafe_allow_html=True
-    )
-
-col_btn_gm, col_hw_box = st.columns([1.0, 1.5])
-with col_btn_gm:
+    st.markdown('<div style="height:8px;"></div>', unsafe_allow_html=True)
     if st.button("Sincronizza Garmin", key="btn_sync_gm", type="primary"):
         try:
             res = sync_garmin_sommando_huawei()
@@ -930,12 +977,30 @@ with col_btn_gm:
             st.error(f"Errore Garmin: {e}")
             st.code(traceback.format_exc())
 
-with col_hw_box:
+with d_col2:
+    st.markdown(
+        f'<div class="vs-device-card vs-device-hw">'
+        f'<div class="vs-device-head"><span>Huawei</span><span style="font-size:11px;color:#4f46e5;">{hw_ora}</span></div>'
+        f'<div class="vs-device-row"><span>Kcal attive</span><b>{cal_hw} kcal</b></div>'
+        f'<div class="vs-device-row"><span>Stress</span><b>{stress_hw_txt}</b></div>'
+        f'<div class="vs-device-row"><span>Body Battery</span><b>N/D</b></div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+    st.markdown(
+        f'<div class="vs-hw-meter">'
+        f'<div class="vs-hw-meter-row"><span>Barra Calorie HW</span><span>{cal_hw} kcal</span></div>'
+        f'<div class="vs-hw-track"><div class="vs-hw-fill-cal" style="width:{pct_hw_cal:.1f}%;"></div></div>'
+        f'<div class="vs-hw-meter-row"><span>Barra Stress HW</span><span>{stress_hw_txt}/100</span></div>'
+        f'<div class="vs-hw-track"><div class="vs-hw-fill-str" style="width:{pct_hw_str:.1f}%;"></div></div>'
+        f'</div>',
+        unsafe_allow_html=True
+    )
     with st.form("form_huawei_box"):
-        hc1, hc2, hc3 = st.columns([1.15, 0.95, 1.0])
+        hc1, hc2 = st.columns(2)
         h_cal = hc1.number_input("Kcal Huawei", 0, 10000, cal_hw, 10, key="hw_cal_box")
-        h_str = hc2.number_input("Stress HW", 0, 100, to_int(hw.get("stress"), 0), 1, key="hw_str_box")
-        if hc3.form_submit_button("Salva Huawei"):
+        h_str = hc2.number_input("Stress HW", 0, 100, stress_hw_int, 1, key="hw_str_box")
+        if st.form_submit_button("Salva Huawei"):
             set_huawei(calorie=int(h_cal), stress=(int(h_str) if h_str > 0 else None))
             if has_garmin:
                 gm_agg = dict(gm)
@@ -951,26 +1016,7 @@ with col_hw_box:
                 )
             st.rerun()
 
-with st.form("form_deficit"):
-    nuovo_def = st.number_input("Calorie previste giornata (kcal)", min_value=0, max_value=5000, value=deficit, step=50)
-    if st.form_submit_button("Salva calorie previste"):
-        set_deficit(nuovo_def)
-        st.rerun()
-
-# 3. INSERISCI PESO
-with st.form("form_peso"):
-    peso_in = st.number_input("Inserisci peso (kg)", min_value=40.0, max_value=180.0, value=peso_att or 76.0, step=0.1, format="%.2f")
-    invia_gm = st.checkbox("Invia anche a Garmin Connect", value=True)
-    salva_peso_btn = st.form_submit_button("Salva peso", type="primary")
-
-if salva_peso_btn:
-    _, ok_g, msg_g = salva_peso_e_misure(peso_in, invia_garmin=invia_gm)
-    st.session_state["msg_garmin"] = msg_g if ok_g else f"⚠️ {msg_g}"
-    peso_att = float(peso_in)
-    st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=True)
-    st.rerun()
-
-# 4. PREVISIONE PESO COMPATTA + DUE BARRE SEPARATE (1-100)
+# 3. PREVISIONE PESO COMPATTA + DUE BARRE SEPARATE (1-100)
 prev_tuple = st.session_state.get("prev_domani")
 if prev_tuple is None and peso_att is not None:
     prev_tuple = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=False)
@@ -1022,7 +1068,7 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# REPORT PREVISIONE VS PESO REALE (CON MEDIA GARMIN VS HUAWEI)
+# REPORT PREVISIONE VS PESO REALE
 righe_report = costruisci_report_previsioni()
 verificate = [r for r in righe_report if r["previsto"] is not None and r["reale"] is not None and r["scarto"] is not None]
 
