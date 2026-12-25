@@ -23,8 +23,8 @@ html, body, .stApp, .main, [data-testid="stAppViewContainer"], [data-testid="stH
     color-scheme: light !important;
 }
 .block-container {
-    padding-top: 1.0rem !important;
-    padding-bottom: 3.5rem !important;
+    padding-top: 3.2rem !important;
+    padding-bottom: 3.0rem !important;
     max-width: 780px !important;
 }
 
@@ -49,9 +49,13 @@ label, .stCaption, [data-testid="stCaptionContainer"] {
     background: #ffffff !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 16px !important;
-    padding: 12px 14px !important;
-    margin-bottom: 10px !important;
+    padding: 10px 12px !important;
+    margin-bottom: 8px !important;
     overflow: visible !important;
+}
+
+[data-testid="stCheckbox"] {
+    margin-top: -6px !important;
 }
 
 div[data-baseweb="input"],
@@ -64,7 +68,7 @@ textarea {
 }
 div[data-baseweb="input"],
 div[data-baseweb="base-input"] {
-    min-height: 42px !important;
+    min-height: 38px !important;
 }
 div[data-baseweb="input"] input,
 div[data-baseweb="base-input"] input,
@@ -76,7 +80,7 @@ div[data-baseweb="base-input"] input,
     -webkit-text-fill-color: #0f172a !important;
     font-weight: 600 !important;
     opacity: 1 !important;
-    padding: 8px 10px !important;
+    padding: 6px 8px !important;
 }
 [data-testid="stNumberInput"] button {
     background-color: #e2e8f0 !important;
@@ -292,7 +296,7 @@ div[data-baseweb="base-input"] input,
 }
 div.stButton > button, div[data-testid="stFormSubmitButton"] > button {
     width: 100%;
-    min-height: 42px;
+    min-height: 38px;
     border-radius: 999px;
     font-weight: 700;
     background: #0f172a !important;
@@ -300,7 +304,9 @@ div.stButton > button, div[data-testid="stFormSubmitButton"] > button {
     -webkit-text-fill-color: #ffffff !important;
     border: none !important;
 }
-div.stButton > button[kind="primary"], div[data-testid="stFormSubmitButton"] > button[kind="primary"] {
+div.stButton > button[kind="primary"],
+div[data-testid="stFormSubmitButton"] > button[kind="primary"],
+div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"] {
     background: #047857 !important;
     color: #ffffff !important;
     -webkit-text-fill-color: #ffffff !important;
@@ -884,21 +890,28 @@ if st.session_state.get("_gist_sync_warn"):
 if st.session_state.get("msg_garmin"):
     st.caption(st.session_state["msg_garmin"])
 
-# 0. PRIME DUE VOCI: CALORIE TOTALI GIORNATA E INSERISCI PESO
+# 0. PRIME DUE VOCI: COMPATTATE SU UNA RIGA E NON TAGLIATE
 col_top1, col_top2 = st.columns(2)
 
 with col_top1:
     with st.form("form_deficit_top"):
-        nuovo_def = st.number_input("Calorie previste giornata (kcal)", min_value=0, max_value=5000, value=deficit, step=50)
-        if st.form_submit_button("Salva calorie previste"):
-            set_deficit(nuovo_def)
-            st.rerun()
+        c1, c2 = st.columns([1.4, 1.0])
+        nuovo_def = c1.number_input("Calorie (kcal)", min_value=0, max_value=5000, value=deficit, step=50)
+        with c2:
+            st.markdown('<div style="height:26px;"></div>', unsafe_allow_html=True)
+            if st.form_submit_button("Salva"):
+                set_deficit(nuovo_def)
+                st.rerun()
 
 with col_top2:
     with st.form("form_peso_top"):
-        peso_in = st.number_input("Inserisci peso (kg)", min_value=40.0, max_value=180.0, value=peso_att or 76.0, step=0.1, format="%.2f")
+        p1, p2 = st.columns([1.4, 1.0])
+        peso_in = p1.number_input("Peso (kg)", min_value=40.0, max_value=180.0, value=peso_att or 76.0, step=0.1, format="%.2f")
+        with p2:
+            st.markdown('<div style="height:26px;"></div>', unsafe_allow_html=True)
+            salva_peso_top = st.form_submit_button("Salva", type="primary")
         invia_gm = st.checkbox("Invia anche a Garmin Connect", value=True)
-        if st.form_submit_button("Salva peso", type="primary"):
+        if salva_peso_top:
             _, ok_g, msg_g = salva_peso_e_misure(peso_in, invia_garmin=invia_gm)
             st.session_state["msg_garmin"] = msg_g if ok_g else f"⚠️ {msg_g}"
             peso_att = float(peso_in)
