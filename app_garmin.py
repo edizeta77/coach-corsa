@@ -235,6 +235,12 @@ div[data-baseweb="base-input"] input,
     color: #e2e8f0 !important;
     margin-top: 4px;
 }
+.vs-learn-pill {
+    font-size: 11px;
+    color: #a7f3d0 !important;
+    margin-top: 5px;
+    font-weight: 700;
+}
 
 .vs-split-card {
     background: #ffffff;
@@ -295,6 +301,24 @@ div[data-baseweb="base-input"] input,
     padding: 2px 8px;
     border-radius: 999px;
     white-space: nowrap;
+}
+
+.vs-learn-box {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-left: 4px solid #047857;
+    border-radius: 12px;
+    padding: 9px 11px;
+    margin: 8px 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: #0f172a !important;
+}
+.vs-learn-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: #065f46 !important;
+    margin-bottom: 4px;
 }
 
 .vs-grid-3 {
@@ -458,11 +482,22 @@ SOGLIA_STRESS_CRITICA = 45
 SOGLIA_BB_ATTENZIONE = 45
 SOGLIA_BB_CRITICA = 30
 
+# Parametri apprendimento personale del corpo
+GIORNI_FINESTRA_APPRENDIMENTO = 21
+GIORNI_FINESTRA_FATTORI = 30
+HALF_LIFE_GIORNI = 10.0
+CAP_SCARTO_APPRENDIMENTO = 0.45
+SOGLIA_ANOMALIA_KG = 0.70
+CAP_CORREZIONE_KG = 0.25
+MIN_CAMPIONI_FATTORI = 4
+MIN_CAMPIONI_METABOLICO = 14
+
 SESSION_DIR = ".garmin_session"
 MISURE_FILE = "misure.json"
 HUAWEI_FILE = "huawei_manuale.json"
 DEFICIT_FILE = "deficit_giornaliero.json"
 CORSE_FILE = "corse_recenti.json"
+RECUPERO_GM_FILE = "recupero_garmin.json"
 GIST_FILENAME = "diario_atletico_stato.json"
 
 GIST_ID = str(st.secrets.get("GIST_ID", "") or "").strip()
@@ -492,7 +527,7 @@ def ts_it(dt=None):
 def parse_dt_it(s):
     if not s:
         return None
-    testo = str(s).replace("T", " ").strip()[:19]
+    testo = str(s).replace("T", " ").replace("Z", "").strip()[:19]
     try:
         return datetime.strptime(testo, "%Y-%m-%d %H:%M:%S").replace(tzinfo=TZ_ITALIA)
     except Exception:
@@ -500,6 +535,25 @@ def parse_dt_it(s):
             return datetime.strptime(testo[:16], "%Y-%m-%d %H:%M").replace(tzinfo=TZ_ITALIA)
         except Exception:
             return None
+
+
+def giorni_da_data(data_str):
+    if not data_str:
+        return None
+    try:
+        d = datetime.fromisoformat(str(data_str)[:10]).date()
+        return (now_it().date() - d).days
+    except Exception:
+        return None
+
+
+def formatta_ore_minuti(ore_float):
+    tot_min = max(0, int(round(float(ore_float) * 60.0)))
+    h = tot_min // 60
+    m = tot_min % 60
+    if m == 0:
+        return f"{h}h"
+    return f"{h}h {m:02d}m"
 
 
 def to_float(v, default=None):
@@ -515,6 +569,20 @@ def to_float(v, default=None):
 def to_int(v, default=0):
     x = to_float(v, None)
     return default if x is None else int(round(x))
+
+
+def sanifica_stress(v):
+    x = to_float(v, None)
+    if x is None or x < 0 or x > 100:
+        return None
+    return int(round(x))
+
+
+def sanifica_bb(v):
+    x = to_float(v, None)
+    if x is None or x < 0 or x > 100:
+        return None
+    return int(round(x))
 
 
 def calcola_massa_grassa(peso_kg):
@@ -668,6 +736,8 @@ def init_stato_da_gist():
         st.session_state["garmin_oggi"] = gm_g
     if isinstance(g.get("corse_recenti"), list):
         st.session_state["corse_recenti"] = g["corse_recenti"]
+    if isinstance(g.get("recupero_garmin_manuale"), dict):
+        st.session_state["recupero_garmin_manuale"] = g["recupero_garmin_manuale"]
     if isinstance(g.get("previsioni"), dict):
         st.session_state["previsioni"] = g["previsioni"]
     if isinstance(g.get("storico_stress_peso"), dict):
@@ -777,19 +847,81 @@ def salva_corse_recenti_locale(lista_corse):
         pass
 
 
+def get_recupero_garmin_manuale():
+    rec_m = st.session_state.get("recupero_garmin_manuale")
+    if isinstance(rec_m, dict):
+        return rec_m
+    if os.path.exists(RECUPERO_GM_FILE):
+        try:
+            d = json.load(open(RECUPERO_GM_FILE, encoding="utf-8"))
+            if isinstance(d, dict):
+                st.session_state["recupero_garmin_manuale"] = d
+                return d
+        except Exception:
+            pass
+    return {}
+
+
+def set_recupero_garmin_manuale(ore):
+    ore_int = max(0, min(96, to_int(ore, 0)))
+    if ore_int > 0:
+        dato = {
+            "ore_iniziali": ore_int,
+            "salvato_il": now_it().strftime("%Y-%m-%d %H:%M:%S"),
+        }
+    else:
+        dato = {}
+    st.session_state["recupero_garmin_manuale"] = dato
+    try:
+        json.dump(dato, open(RECUPERO_GM_FILE, "w", encoding="utf-8"))
+    except Exception:
+        pass
+    salva_gist({"recupero_garmin_manuale": dato})
+    return dato
+
+
+def estrai_scarto_grezzo_voce(voce, prev_info=None, misure_map=None):
+    prev_info = prev_info or {}
+    misure_map = misure_map or {}
+    sg = to_float(voce.get("scarto_grezzo_kg"), None)
+    if sg is not None:
+        return sg
+    grezzo_kg = to_float(voce.get("peso_grezzo_kg"), None)
+    if grezzo_kg is None:
+        grezzo_kg = to_float(prev_info.get("peso_grezzo_kg"), None)
+    reale_kg = to_float(voce.get("peso_reale_mattina_dopo_kg"), None)
+    if reale_kg is None and voce.get("data_verifica") in misure_map:
+        reale_kg = to_float(misure_map[voce["data_verifica"]].get("peso_kg"), None)
+    if grezzo_kg is not None and reale_kg is not None:
+        return round(reale_kg - grezzo_kg, 2)
+    return None
+
+
 def aggiorna_verifica_peso_reale(data_str, peso_kg):
     ieri = (datetime.fromisoformat(data_str).date() - timedelta(days=1)).isoformat()
     storico_sp = dict(st.session_state.get("storico_stress_peso") or {})
     voce = dict(storico_sp.get(ieri) or {})
     prev_map = st.session_state.get("previsioni") or {}
-    prev_oggi = (prev_map.get(data_str) or {}).get("peso_previsto_kg")
-    if voce or prev_oggi is not None:
+    prev_info = prev_map.get(data_str) or {}
+
+    prev_oggi = to_float(prev_info.get("peso_previsto_kg"), None)
+    if prev_oggi is None:
+        prev_oggi = to_float(voce.get("peso_previsto_kg"), None)
+
+    grezzo_oggi = to_float(prev_info.get("peso_grezzo_kg"), None)
+    if grezzo_oggi is None:
+        grezzo_oggi = to_float(voce.get("peso_grezzo_kg"), None)
+
+    if voce or prev_oggi is not None or grezzo_oggi is not None:
         voce["data_giorno"] = ieri
         voce["data_verifica"] = data_str
         voce["peso_reale_mattina_dopo_kg"] = round(float(peso_kg), 2)
         if prev_oggi is not None:
             voce["peso_previsto_kg"] = round(float(prev_oggi), 2)
             voce["scarto_kg"] = round(float(peso_kg) - float(prev_oggi), 2)
+        if grezzo_oggi is not None:
+            voce["peso_grezzo_kg"] = round(float(grezzo_oggi), 2)
+            voce["scarto_grezzo_kg"] = round(float(peso_kg) - float(grezzo_oggi), 2)
         storico_sp[ieri] = voce
         st.session_state["storico_stress_peso"] = storico_sp
         salva_gist({"storico_stress_peso": storico_sp})
@@ -816,6 +948,10 @@ def costruisci_report_previsioni():
         if prev_kg is None:
             prev_kg = to_float(voce.get("peso_previsto_domani_kg"), None)
 
+        grezzo_kg = to_float(voce.get("peso_grezzo_kg"), None)
+        if grezzo_kg is None:
+            grezzo_kg = to_float(prev_info.get("peso_grezzo_kg"), None)
+
         reale_kg = to_float(voce.get("peso_reale_mattina_dopo_kg"), None)
         if reale_kg is None and d_verifica in misure_map:
             reale_kg = to_float(misure_map[d_verifica].get("peso_kg"), None)
@@ -824,13 +960,18 @@ def costruisci_report_previsioni():
             continue
 
         scarto = round(reale_kg - prev_kg, 2) if (prev_kg is not None and reale_kg is not None) else None
+        scarto_grezzo = round(reale_kg - grezzo_kg, 2) if (grezzo_kg is not None and reale_kg is not None) else None
+        corr_app = to_float(voce.get("correzione_applicata_kg"), to_float(prev_info.get("correzione_applicata_kg"), None))
         fonte = voce.get("fonte_giornata") or prev_info.get("fonte_giornata") or "misto"
         righe.append({
             "giorno": d_giorno,
             "verifica": d_verifica,
             "previsto": prev_kg,
+            "grezzo": grezzo_kg,
             "reale": reale_kg,
             "scarto": scarto,
+            "scarto_grezzo": scarto_grezzo,
+            "correzione": corr_app,
             "fonte": fonte,
         })
     return righe
@@ -847,18 +988,19 @@ def calcola_contributi_previsione(peso_kg, assunte_previste, cal_bruciate, vino_
     elif vino_tot == 1:
         delta_acqua += 0.07
 
-    s_int = to_int(stress_val, 0)
-    b_int = to_int(bb_val, 100)
+    s_val = sanifica_stress(stress_val)
+    b_val = sanifica_bb(bb_val)
     fattore_stress = 1.0 if has_garmin else 0.5
-    if s_int >= SOGLIA_STRESS_CRITICA:
-        delta_acqua += 0.14 * fattore_stress
-    elif s_int >= SOGLIA_STRESS_ATTENZIONE:
-        delta_acqua += 0.06 * fattore_stress
+    if s_val is not None:
+        if s_val >= SOGLIA_STRESS_CRITICA:
+            delta_acqua += 0.14 * fattore_stress
+        elif s_val >= SOGLIA_STRESS_ATTENZIONE:
+            delta_acqua += 0.06 * fattore_stress
 
-    if has_garmin and bb_val is not None:
-        if b_int <= SOGLIA_BB_CRITICA:
+    if has_garmin and b_val is not None:
+        if b_val <= SOGLIA_BB_CRITICA:
             delta_acqua += 0.12
-        elif b_int <= SOGLIA_BB_ATTENZIONE:
+        elif b_val <= SOGLIA_BB_ATTENZIONE:
             delta_acqua += 0.05
 
     peso_acqua_raw = max(0.0, delta_acqua) * 260.0
@@ -870,16 +1012,19 @@ def calcola_contributi_previsione(peso_kg, assunte_previste, cal_bruciate, vino_
         pct_rit = int(round((peso_acqua_raw / tot_raw) * 100))
         pct_fat = 100 - pct_rit
 
-    influsso_rit = int(max(1, min(100, round(min(100.0, max(0.0, delta_acqua) * 280.0 + (15 if s_int >= SOGLIA_STRESS_ATTENZIONE else 0))))))
+    s_att = 15 if (s_val is not None and s_val >= SOGLIA_STRESS_ATTENZIONE) else 0
+    influsso_rit = int(max(1, min(100, round(min(100.0, max(0.0, delta_acqua) * 280.0 + s_att)))))
     influsso_fat = int(max(1, min(100, round(min(100.0, abs(delta_grasso) * 280.0 + (20 if delta_grasso > 0 else 5))))))
 
     return delta_grasso, delta_acqua, influsso_rit, influsso_fat, pct_rit, pct_fat
 
 
-def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin):
+def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin, rec_manuale=None):
     adesso = now_it()
     pen_corse_raw = 0.0
     dettagli_corse = []
+    dt_ultima_corsa_fine = None
+    label_ultima_corsa = None
 
     for c in (corse_recenti or []):
         if not isinstance(c, dict):
@@ -893,6 +1038,10 @@ def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin):
             continue
 
         dt_fine = dt_start + timedelta(minutes=durata_min)
+        if dt_ultima_corsa_fine is None or dt_fine > dt_ultima_corsa_fine:
+            dt_ultima_corsa_fine = dt_fine
+            label_ultima_corsa = f"Corsa {dt_start.strftime('%d/%m')} ({distanza_km:.1f} km, {int(round(durata_min))} min)"
+
         ore_passate = max(0.0, (adesso - dt_fine).total_seconds() / 3600.0)
         if ore_passate > 72.0:
             continue
@@ -901,24 +1050,25 @@ def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin):
         avg_hr = to_float(c.get("avg_hr"), 0.0)
         max_hr = to_float(c.get("max_hr"), 0.0)
 
+        # Formula automatica più severa e vicina alla stima di Garmin
         if te and te > 0:
-            bonus_int = te * 4.0
+            bonus_int = te * 5.5
         elif avg_hr and avg_hr > 0:
             fc_rif = max(220.0 - ETA_ATLETA, max_hr or 0.0)
             pct_fc = avg_hr / fc_rif
             if pct_fc >= 0.85:
-                bonus_int = 14.0
+                bonus_int = 20.0
             elif pct_fc >= 0.78:
-                bonus_int = 9.0
+                bonus_int = 13.0
             elif pct_fc >= 0.70:
-                bonus_int = 5.0
+                bonus_int = 7.0
             else:
-                bonus_int = 2.0
+                bonus_int = 3.0
         else:
-            bonus_int = 4.0
+            bonus_int = 6.0
 
-        fatica_iniziale = min(58.0, (durata_min * 0.45) + (distanza_km * 1.5) + bonus_int)
-        ore_smaltimento = max(20.0, min(64.0, fatica_iniziale * 1.15))
+        fatica_iniziale = min(78.0, (durata_min * 0.65) + (distanza_km * 2.2) + bonus_int)
+        ore_smaltimento = max(24.0, min(72.0, fatica_iniziale * 0.85 + 10.0))
         residuo = fatica_iniziale * max(0.0, 1.0 - (ore_passate / ore_smaltimento))
 
         if residuo >= 1.0:
@@ -929,44 +1079,110 @@ def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin):
                 f"Corsa {data_breve} ({distanza_km:.1f} km, {int(round(durata_min))} min): -{int(round(residuo))}%"
             ))
 
-    pen_corse = int(min(65, round(pen_corse_raw)))
     dettagli_corse.sort(key=lambda x: x[0])
 
-    # Stress: se inserito su Huawei oggi, indica che l'utente sta usando Huawei (priorità a stress Huawei)
-    stress_hw = to_float(hw.get("stress"), None)
-    stress_gm = to_float(gm.get("stress"), None) if has_garmin else None
+    # Stress: se inserito su Huawei oggi, priorità allo stress Huawei
+    stress_hw = sanifica_stress(hw.get("stress"))
+    stress_gm = sanifica_stress(gm.get("stress")) if has_garmin else None
     sta_usando_hw_stress = stress_hw is not None
 
     if sta_usando_hw_stress:
-        stress_val = int(round(stress_hw))
+        stress_val = stress_hw
         fonte_stress = "Huawei"
     elif stress_gm is not None:
-        stress_val = int(round(stress_gm))
+        stress_val = stress_gm
         fonte_stress = "Garmin"
     else:
         stress_val = None
         fonte_stress = None
 
-    pen_stress = 0
-    if stress_val is not None:
-        if stress_val >= SOGLIA_STRESS_CRITICA:
-            pen_stress = int(min(22, round(10 + (stress_val - SOGLIA_STRESS_CRITICA) * 0.4)))
-        elif stress_val >= 31:
-            pen_stress = int(min(10, round(3 + (stress_val - 31) * 0.5)))
+    # Controlla se è attivo il conto alla rovescia manuale inserito da Garmin
+    rec_manuale = rec_manuale if isinstance(rec_manuale, dict) else {}
+    ore_iniz = to_float(rec_manuale.get("ore_iniziali"), 0.0)
+    dt_salvato = parse_dt_it(rec_manuale.get("salvato_il"))
+    ore_residue = 0.0
+    corsa_dopo_inserimento = False
+    manuale_attivo = False
 
-    # Body Battery Garmin: ignorata se oggi stai usando Huawei (stress Huawei inserito) o se Garmin non è sincronizzato oggi
-    bb_val = to_float(gm.get("body_battery"), None) if (has_garmin and not sta_usando_hw_stress) else None
-    pen_bb = 0
-    if bb_val is not None:
-        b_int = int(round(bb_val))
-        if b_int <= SOGLIA_BB_CRITICA:
-            pen_bb = 16
-        elif b_int <= SOGLIA_BB_ATTENZIONE:
-            pen_bb = 9
-        elif b_int < 70:
-            pen_bb = 4
+    if ore_iniz > 0 and dt_salvato is not None:
+        ore_passate_sal = max(0.0, (adesso - dt_salvato).total_seconds() / 3600.0)
+        ore_residue = max(0.0, ore_iniz - ore_passate_sal)
+        if dt_ultima_corsa_fine is not None and dt_ultima_corsa_fine > (dt_salvato + timedelta(minutes=5)):
+            corsa_dopo_inserimento = True
+        elif ore_residue > 0.05:
+            manuale_attivo = True
 
-    pct = int(max(0, min(100, round(100 - pen_corse - pen_stress - pen_bb))))
+    if manuale_attivo:
+        pen_ore = min(100.0, ore_residue * 2.1)
+        pen_stress = 0
+        if stress_val is not None:
+            if stress_val >= SOGLIA_STRESS_CRITICA:
+                pen_stress = 8
+            elif stress_val >= SOGLIA_STRESS_ATTENZIONE:
+                pen_stress = 4
+        pen_corse = int(round(pen_ore))
+        pen_bb = 0
+        pct = int(max(0, min(100, round(100.0 - pen_ore - pen_stress))))
+        ore_txt = formatta_ore_minuti(ore_residue)
+
+        parti = [f"Ore Garmin residue: {ore_txt}"]
+        if label_ultima_corsa:
+            parti.append(label_ultima_corsa)
+        if fonte_stress == "Huawei":
+            parti.append(f"Stress HW {stress_val}" + (f" (-{pen_stress}%)" if pen_stress > 0 else ""))
+        elif fonte_stress == "Garmin":
+            parti.append(f"Stress GM {stress_val}" + (f" (-{pen_stress}%)" if pen_stress > 0 else ""))
+        tipo_stima = "Allineato alle ore di recupero Garmin salvate"
+        modo = "manuale"
+        riepilogo_corsa = f"ore Garmin residue {ore_txt}"
+    else:
+        pen_corse = int(min(82, round(pen_corse_raw)))
+        pen_stress = 0
+        if stress_val is not None:
+            if stress_val >= SOGLIA_STRESS_CRITICA:
+                pen_stress = int(min(22, round(10 + (stress_val - SOGLIA_STRESS_CRITICA) * 0.4)))
+            elif stress_val >= 31:
+                pen_stress = int(min(10, round(3 + (stress_val - 31) * 0.5)))
+
+        # Body Battery Garmin: ignorata se oggi stai usando Huawei o se Garmin non è sincronizzato oggi
+        bb_val = sanifica_bb(gm.get("body_battery")) if (has_garmin and not sta_usando_hw_stress) else None
+        pen_bb = 0
+        if bb_val is not None:
+            if bb_val <= SOGLIA_BB_CRITICA:
+                pen_bb = 16
+            elif bb_val <= SOGLIA_BB_ATTENZIONE:
+                pen_bb = 9
+            elif bb_val < 70:
+                pen_bb = 4
+
+        pct = int(max(0, min(100, round(100 - pen_corse - pen_stress - pen_bb))))
+        ore_txt = ""
+        parti = []
+        if dettagli_corse:
+            parti.append(dettagli_corse[0][1])
+        else:
+            parti.append("Nessuna corsa nelle ultime 72 ore")
+
+        if fonte_stress == "Huawei":
+            parti.append(f"Stress HW {stress_val}" + (f" (-{pen_stress}%)" if pen_stress > 0 else ""))
+        elif fonte_stress == "Garmin":
+            parti.append(f"Stress GM {stress_val}" + (f" (-{pen_stress}%)" if pen_stress > 0 else ""))
+        else:
+            parti.append("Stress di oggi non inserito")
+
+        if bb_val is not None:
+            ora_gm = gm.get("aggiornato") or "--:--"
+            parti.append(f"BB Garmin {bb_val}% ({ora_gm})" + (f" (-{pen_bb}%)" if pen_bb > 0 else ""))
+            tipo_stima = "Stima automatica completa (Garmin di oggi)"
+        elif sta_usando_hw_stress:
+            tipo_stima = "Stima automatica parziale (corsa Garmin + stress Huawei, senza Body Battery)"
+        else:
+            tipo_stima = "Stima automatica base (solo corse Garmin salvate)"
+
+        if corsa_dopo_inserimento:
+            tipo_stima += " • Nuova corsa rilevata: aggiorna le ore Garmin se vuoi"
+        modo = "auto"
+        riepilogo_corsa = dettagli_corse[0][1] if dettagli_corse else "nessuna corsa recente"
 
     if pct < 40:
         stato, bg_pill, txt_pill = "Stanchezza alta", "#fee2e2", "#991b1b"
@@ -974,28 +1190,6 @@ def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin):
         stato, bg_pill, txt_pill = "Recupero parziale", "#fef3c7", "#92400e"
     else:
         stato, bg_pill, txt_pill = "Recupero completato", "#d1fae5", "#065f46"
-
-    parti = []
-    if dettagli_corse:
-        parti.append(dettagli_corse[0][1])
-    else:
-        parti.append("Nessuna corsa nelle ultime 72 ore")
-
-    if fonte_stress == "Huawei":
-        parti.append(f"Stress HW {stress_val}" + (f" (-{pen_stress}%)" if pen_stress > 0 else ""))
-    elif fonte_stress == "Garmin":
-        parti.append(f"Stress GM {stress_val}" + (f" (-{pen_stress}%)" if pen_stress > 0 else ""))
-    else:
-        parti.append("Stress di oggi non inserito")
-
-    if bb_val is not None:
-        ora_gm = gm.get("aggiornato") or "--:--"
-        parti.append(f"BB Garmin {int(round(bb_val))}% ({ora_gm})" + (f" (-{pen_bb}%)" if pen_bb > 0 else ""))
-        tipo_stima = "Stima completa (Garmin di oggi)"
-    elif sta_usando_hw_stress:
-        tipo_stima = "Stima parziale (corsa Garmin + stress Huawei, senza Body Battery aggiornata)"
-    else:
-        tipo_stima = "Stima base (solo corse Garmin salvate)"
 
     return {
         "pct": pct,
@@ -1007,7 +1201,10 @@ def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin):
         "pen_bb": pen_bb,
         "riepilogo": " • ".join(parti),
         "tipo_stima": tipo_stima,
-        "ultima_corsa": dettagli_corse[0][1] if dettagli_corse else "nessuna corsa recente",
+        "ultima_corsa": riepilogo_corsa,
+        "modo": modo,
+        "ore_residue": ore_residue if manuale_attivo else 0.0,
+        "ore_txt": ore_txt,
     }
 
 
@@ -1068,52 +1265,192 @@ def salva_peso_e_misure(peso_kg, vita=None, addome=None, polso=None, collo=None,
     return record, True, "Salvato nell'app."
 
 
-def get_correzione_appresa_corpo(vino_oggi=0, stress_oggi=0, fonte="misto"):
+def get_correzione_appresa_corpo(fonte="misto"):
     storico_sp = st.session_state.get("storico_stress_peso") or {}
-    scarti = []
-    for v in storico_sp.values():
+    prev_map = st.session_state.get("previsioni") or {}
+    misure_map = {m.get("data"): m for m in get_misure() if isinstance(m, dict) and m.get("data")}
+
+    campioni_fonte = []
+    campioni_tutti = []
+    n_anomali = 0
+
+    for d_giorno, v in storico_sp.items():
         if not isinstance(v, dict):
             continue
-        scarto = to_float(v.get("scarto_kg"), None)
-        if scarto is None:
+        g_fa = giorni_da_data(v.get("data_giorno") or d_giorno)
+        if g_fa is None or g_fa < 0 or g_fa > GIORNI_FINESTRA_APPRENDIMENTO:
             continue
+
+        try:
+            d_ver = (datetime.fromisoformat(str(d_giorno)[:10]).date() + timedelta(days=1)).isoformat()
+        except Exception:
+            d_ver = ""
+        prev_info = prev_map.get(d_ver) or {}
+        sg = estrai_scarto_grezzo_voce(v, prev_info, misure_map)
+        if sg is None:
+            continue
+
+        # Frena le singole mattinate anomale (cena salata, sonno pessimo, ecc.)
+        if abs(sg) > SOGLIA_ANOMALIA_KG:
+            w_anom = 0.3
+            n_anomali += 1
+        else:
+            w_anom = 1.0
+
+        sg_frenato = max(-CAP_SCARTO_APPRENDIMENTO, min(CAP_SCARTO_APPRENDIMENTO, sg))
+        w_tempo = 0.5 ** (g_fa / HALF_LIFE_GIORNI)
+        peso = w_tempo * w_anom
+
+        campioni_tutti.append((sg_frenato, peso))
         if v.get("fonte_giornata") == fonte:
-            scarti.append(scarto)
-    if len(scarti) < 2:
-        scarti = [to_float(v.get("scarto_kg"), 0.0) for v in storico_sp.values() if isinstance(v, dict) and to_float(v.get("scarto_kg"), None) is not None]
-    if len(scarti) < 2:
-        return 0.0, len(scarti)
-    corr = round(max(-0.25, min(0.25, sum(scarti) / len(scarti))), 2)
-    return corr, len(scarti)
+            campioni_fonte.append((sg_frenato, peso))
+
+    if len(campioni_fonte) >= 3:
+        usati = campioni_fonte
+        fonte_usata = fonte
+    elif len(campioni_tutti) >= 2:
+        usati = campioni_tutti
+        fonte_usata = "misto"
+    else:
+        return 0.0, len(campioni_tutti), "calibrazione", n_anomali
+
+    somma_w = sum(w for _, w in usati)
+    if somma_w <= 0:
+        return 0.0, len(usati), "calibrazione", n_anomali
+    corr = sum(sg * w for sg, w in usati) / somma_w
+    corr = round(max(-CAP_CORREZIONE_KG, min(CAP_CORREZIONE_KG, corr)), 2)
+    return corr, len(usati), fonte_usata, n_anomali
+
+
+def analizza_risposta_corpo():
+    storico_sp = st.session_state.get("storico_stress_peso") or {}
+    prev_map = st.session_state.get("previsioni") or {}
+    misure_map = {m.get("data"): m for m in get_misure() if isinstance(m, dict) and m.get("data")}
+
+    scarti_tutti = []
+    scarti_vino = []
+    scarti_no_vino = []
+    scarti_stress_alto = []
+    scarti_stress_ok = []
+
+    for d_giorno, v in storico_sp.items():
+        if not isinstance(v, dict):
+            continue
+        g_fa = giorni_da_data(v.get("data_giorno") or d_giorno)
+        if g_fa is None or g_fa < 0 or g_fa > GIORNI_FINESTRA_FATTORI:
+            continue
+
+        try:
+            d_ver = (datetime.fromisoformat(str(d_giorno)[:10]).date() + timedelta(days=1)).isoformat()
+        except Exception:
+            d_ver = ""
+        prev_info = prev_map.get(d_ver) or {}
+        sg = estrai_scarto_grezzo_voce(v, prev_info, misure_map)
+        if sg is None:
+            continue
+
+        if abs(sg) <= SOGLIA_ANOMALIA_KG:
+            scarti_tutti.append(sg)
+
+        sg_clip = max(-0.60, min(0.60, sg))
+        vino_v = to_float(v.get("vino"), None)
+        if vino_v is not None:
+            if vino_v >= 1:
+                scarti_vino.append(sg_clip)
+            else:
+                scarti_no_vino.append(sg_clip)
+
+        str_v = sanifica_stress(v.get("stress"))
+        if str_v is not None and str_v > 0:
+            if str_v >= SOGLIA_STRESS_ATTENZIONE:
+                scarti_stress_alto.append(sg_clip)
+            else:
+                scarti_stress_ok.append(sg_clip)
+
+    diff_vino = None
+    if len(scarti_vino) >= MIN_CAMPIONI_FATTORI and len(scarti_no_vino) >= MIN_CAMPIONI_FATTORI:
+        diff_vino = round((sum(scarti_vino) / len(scarti_vino)) - (sum(scarti_no_vino) / len(scarti_no_vino)), 2)
+
+    diff_stress = None
+    if len(scarti_stress_alto) >= MIN_CAMPIONI_FATTORI and len(scarti_stress_ok) >= MIN_CAMPIONI_FATTORI:
+        diff_stress = round((sum(scarti_stress_alto) / len(scarti_stress_alto)) - (sum(scarti_stress_ok) / len(scarti_stress_ok)), 2)
+
+    diff_kcal_gg = None
+    if len(scarti_tutti) >= MIN_CAMPIONI_METABOLICO:
+        media_scarto = sum(scarti_tutti) / len(scarti_tutti)
+        diff_kcal_gg = int(max(-500, min(500, round(media_scarto * 7700.0))))
+
+    return {
+        "n_puliti": len(scarti_tutti),
+        "n_vino": len(scarti_vino),
+        "n_no_vino": len(scarti_no_vino),
+        "diff_vino": diff_vino,
+        "n_stress_alto": len(scarti_stress_alto),
+        "n_stress_ok": len(scarti_stress_ok),
+        "diff_stress": diff_stress,
+        "diff_kcal_gg": diff_kcal_gg,
+    }
 
 
 def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot, stress_val=None, bb_val=None, has_garmin=False, salva=True):
     if peso_kg is None:
         return None
     fonte = "garmin" if (has_garmin and to_int(cal_bruciate, 0) > 0) else "huawei"
+    s_clean = sanifica_stress(stress_val)
+    b_clean = sanifica_bb(bb_val)
+
     d_fat, d_rit, infl_rit, infl_fat, pct_rit, pct_fat = calcola_contributi_previsione(
-        peso_kg, assunte_previste, cal_bruciate, vino_tot, stress_val, bb_val, has_garmin
+        peso_kg, assunte_previste, cal_bruciate, vino_tot, s_clean, b_clean, has_garmin
     )
-    corr, n_camp = get_correzione_appresa_corpo(vino_oggi=vino_tot, stress_oggi=to_int(stress_val, 0), fonte=fonte)
-    delta = max(-0.35, min(0.50, d_fat + d_rit + corr))
+    delta_grezzo = max(-0.35, min(0.50, d_fat + d_rit))
+    peso_grezzo = round(float(peso_kg) + delta_grezzo, 2)
+
+    corr, n_camp, fonte_corr, n_anomali = get_correzione_appresa_corpo(fonte=fonte)
+    delta = max(-0.35, min(0.50, delta_grezzo + corr))
     previsto = round(float(peso_kg) + delta, 2)
-    risultato = (previsto, round(delta, 2), corr, n_camp, infl_rit, infl_fat, pct_rit, pct_fat, fonte)
+
+    risultato = {
+        "previsto": previsto,
+        "delta": round(delta, 2),
+        "grezzo": peso_grezzo,
+        "delta_grezzo": round(delta_grezzo, 2),
+        "corr": corr,
+        "n_camp": n_camp,
+        "fonte_corr": fonte_corr,
+        "n_anomali": n_anomali,
+        "infl_rit": infl_rit,
+        "infl_fat": infl_fat,
+        "pct_rit": pct_rit,
+        "pct_fat": pct_fat,
+        "fonte": fonte,
+    }
     if salva:
         oggi = now_it().date().isoformat()
         domani = (now_it().date() + timedelta(days=1)).isoformat()
         prev_map = dict(st.session_state.get("previsioni") or {})
-        prev_map[domani] = {"peso_previsto_kg": previsto, "delta_kg": round(delta, 2), "data": oggi, "fonte_giornata": fonte}
+        prev_map[domani] = {
+            "peso_previsto_kg": previsto,
+            "peso_grezzo_kg": peso_grezzo,
+            "correzione_applicata_kg": corr,
+            "delta_kg": round(delta, 2),
+            "delta_grezzo_kg": round(delta_grezzo, 2),
+            "data": oggi,
+            "fonte_giornata": fonte,
+        }
         st.session_state["previsioni"] = prev_map
         storico_sp = dict(st.session_state.get("storico_stress_peso") or {})
         voce = dict(storico_sp.get(oggi) or {})
         voce.update({
             "data_giorno": oggi,
-            "stress": to_int(stress_val, 0),
+            "stress": s_clean,
             "calorie_bruciate": to_int(cal_bruciate, 0),
-            "vino": vino_tot,
+            "vino": int(vino_tot),
             "fonte_giornata": fonte,
+            "peso_partenza_kg": round(float(peso_kg), 2),
             "peso_previsto_domani_kg": previsto,
             "peso_previsto_kg": previsto,
+            "peso_grezzo_kg": peso_grezzo,
+            "correzione_applicata_kg": corr,
         })
         storico_sp[oggi] = voce
         st.session_state["storico_stress_peso"] = storico_sp
@@ -1152,10 +1489,10 @@ def scarica_corse_recenti_garmin(client, oggi_date):
             type_key = str(act_type.get("typeKey") or "").lower()
         else:
             type_key = str(act_type or "").lower()
-        if "running" not in type_key and "run" != type_key:
+        if "running" not in type_key and type_key != "run":
             continue
 
-        start_local = str(act.get("startTimeLocal") or "").strip()
+        start_local = str(act.get("startTimeLocal") or act.get("startTimeGMT") or "").strip()
         dt_start = parse_dt_it(start_local)
         if dt_start is None:
             continue
@@ -1191,9 +1528,11 @@ def sync_garmin_sommando_huawei():
     oggi_date = now_it().date()
     oggi = oggi_date.isoformat()
     summary = c.get_user_summary(oggi) or {}
-    cal_gm = to_int(summary.get("activeKilocalories"), 0)
-    stress_gm = summary.get("averageStressLevel") or summary.get("mostRecentStressLevel")
-    bb_gm = summary.get("bodyBatteryMostRecentValue")
+    cal_gm = max(0, to_int(summary.get("activeKilocalories"), 0))
+    stress_gm = sanifica_stress(summary.get("averageStressLevel"))
+    if stress_gm is None:
+        stress_gm = sanifica_stress(summary.get("mostRecentStressLevel"))
+    bb_gm = sanifica_bb(summary.get("bodyBatteryMostRecentValue"))
 
     corse_agg, n_corse, err_corse = scarica_corse_recenti_garmin(c, oggi_date)
     salva_corse_recenti_locale(corse_agg)
@@ -1237,6 +1576,7 @@ if gm.get("data") != oggi_str:
     gm = {}
 has_garmin = bool(gm)
 corse_recenti = get_corse_recenti()
+rec_manuale = get_recupero_garmin_manuale()
 misure = get_misure()
 ultima = misure[0] if misure else {}
 peso_att = to_float(ultima.get("peso_kg"), None)
@@ -1251,22 +1591,24 @@ vino_c = max(0, to_int(hw.get("vino_cena"), 0))
 vino_tot = vino_p + vino_c
 kcal_vino = vino_tot * KCAL_VINO
 
-stress_eff = hw.get("stress") if hw.get("stress") is not None else gm.get("stress")
-bb_eff = gm.get("body_battery")
+stress_hw_clean = sanifica_stress(hw.get("stress"))
+stress_gm_clean = sanifica_stress(gm.get("stress"))
+stress_eff = stress_hw_clean if stress_hw_clean is not None else stress_gm_clean
+bb_eff = sanifica_bb(gm.get("body_battery"))
 
 bmr_oggi = int(round(10 * float(peso_att or 76.0) + 6.25 * ALTEZZA_CM - 5 * ETA_ATLETA + 5))
 assunte_previste = deficit + kcal_vino
 dispendio_totale = bmr_oggi + cal_bruciate
 bilancio_kcal = assunte_previste - dispendio_totale
 
-rec = calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin)
+rec = calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin, rec_manuale)
 
 if st.session_state.get("_gist_sync_warn"):
     st.caption(st.session_state["_gist_sync_warn"])
 if st.session_state.get("msg_garmin"):
     st.caption(st.session_state["msg_garmin"])
 
-# 0. PRIME DUE VOCI: CALORIE TOTALI GIORNATA E PESO (COMPATTE SU PC E SMARTPHONE)
+# 0. PRIME DUE VOCI: CALORIE TOTALI GIORNATA E PESO
 col_top1, col_top2 = st.columns(2)
 
 with col_top1:
@@ -1277,6 +1619,11 @@ with col_top1:
             st.markdown('<div class="vs-btn-spacer"></div>', unsafe_allow_html=True)
             if st.form_submit_button("Salva"):
                 set_deficit(nuovo_def)
+                if peso_att is not None:
+                    calcola_previsione_domani(
+                        peso_att, int(nuovo_def) + kcal_vino, cal_bruciate, vino_tot,
+                        stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+                    )
                 st.rerun()
 
 with col_top2:
@@ -1290,9 +1637,9 @@ with col_top2:
         if salva_peso_top:
             _, ok_g, msg_g = salva_peso_e_misure(peso_in, invia_garmin=invia_gm)
             st.session_state["msg_garmin"] = msg_g if ok_g else f"⚠️ {msg_g}"
-            peso_att = float(peso_in)
-            st.session_state["prev_domani"] = calcola_previsione_domani(
-                peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+            calcola_previsione_domani(
+                float(peso_in), assunte_previste, cal_bruciate, vino_tot,
+                stress_eff, bb_eff, has_garmin=has_garmin, salva=True
             )
             st.rerun()
 
@@ -1330,10 +1677,11 @@ st.markdown(
 
 # 2. GARMIN E HUAWEI AFFIANCATI (SU PC) / IN COLONNA ORDINATA (SU SMARTPHONE)
 gm_ora = gm.get("aggiornato") or "--:--"
-bb_gm_txt = f"{to_int(gm.get('body_battery'))}%" if gm.get("body_battery") is not None else "--"
-stress_gm_txt = f"{to_int(gm.get('stress'))}" if gm.get("stress") is not None else "--"
-stress_hw_int = to_int(hw.get("stress"), 0)
-stress_hw_txt = f"{stress_hw_int}" if hw.get("stress") is not None else "--"
+bb_gm_txt = f"{bb_eff}%" if bb_eff is not None else "--"
+stress_gm_txt = f"{stress_gm_clean}" if stress_gm_clean is not None else "--"
+rec_gm_row_txt = rec["ore_txt"] if rec["modo"] == "manuale" else "Auto"
+stress_hw_int = stress_hw_clean if stress_hw_clean is not None else 0
+stress_hw_txt = f"{stress_hw_clean}" if stress_hw_clean is not None else "--"
 hw_ora = (hw.get("aggiornato") or "--:--")[-5:]
 
 pct_hw_cal = max(0.0, min(100.0, (cal_hw / 1200.0) * 100.0))
@@ -1348,6 +1696,7 @@ with d_col1:
         f'<div class="vs-device-row"><span>Inserimento calorie Garmin</span><b>{cal_gm} kcal</b></div>'
         f'<div class="vs-device-row"><span>Stress</span><b>{stress_gm_txt}</b></div>'
         f'<div class="vs-device-row"><span>Body Battery</span><b>{bb_gm_txt}</b></div>'
+        f'<div class="vs-device-row"><span>Ore recupero residue</span><b>{rec_gm_row_txt}</b></div>'
         f'</div>',
         unsafe_allow_html=True
     )
@@ -1361,14 +1710,29 @@ with d_col1:
                 f"= {res['calorie_sommate_huawei']} kcal{extra}"
             )
             if peso_att is not None:
-                st.session_state["prev_domani"] = calcola_previsione_domani(
+                stress_sync = stress_hw_clean if stress_hw_clean is not None else res.get("stress")
+                calcola_previsione_domani(
                     peso_att, assunte_previste, res["calorie_sommate_huawei"],
-                    vino_tot, hw.get("stress") or res.get("stress"), res.get("body_battery"), has_garmin=True, salva=True
+                    vino_tot, stress_sync, res.get("body_battery"), has_garmin=True, salva=True
                 )
             st.rerun()
         except Exception as e:
             st.error(f"Errore Garmin: {e}")
             st.code(traceback.format_exc())
+
+    with st.form("form_rec_garmin"):
+        ore_def = int(math.ceil(rec["ore_residue"])) if rec["modo"] == "manuale" else 0
+        rc1, rc2 = st.columns([1.4, 1.0])
+        ore_in = rc1.number_input("Ore recupero Garmin (0 = auto)", min_value=0, max_value=96, value=ore_def, step=1)
+        with rc2:
+            st.markdown('<div class="vs-btn-spacer"></div>', unsafe_allow_html=True)
+            if st.form_submit_button("Salva ore"):
+                set_recupero_garmin_manuale(ore_in)
+                if ore_in > 0:
+                    st.session_state["msg_garmin"] = f"Impostato recupero Garmin: {int(ore_in)}h (scende da solo col passare del tempo)."
+                else:
+                    st.session_state["msg_garmin"] = "Ore manuali azzerate: recupero tornato in modalità automatica."
+                st.rerun()
 
 with d_col2:
     st.markdown(
@@ -1394,7 +1758,8 @@ with d_col2:
         h_cal = hc1.number_input("Inserimento calorie Huawei", 0, 10000, cal_hw, 10, key="hw_cal_box")
         h_str = hc2.number_input("Stress Huawei", 0, 100, stress_hw_int, 1, key="hw_str_box")
         if st.form_submit_button("Salva Huawei"):
-            set_huawei(calorie=int(h_cal), stress=(int(h_str) if h_str > 0 else None))
+            nuovo_stress_hw = int(h_str) if h_str > 0 else None
+            set_huawei(calorie=int(h_cal), stress=nuovo_stress_hw)
             if has_garmin:
                 gm_agg = dict(gm)
                 gm_agg["calorie_huawei_sommate"] = int(h_cal)
@@ -1404,30 +1769,55 @@ with d_col2:
             tot_agg = (cal_gm + int(h_cal)) if has_garmin else int(h_cal)
             st.session_state["msg_garmin"] = f"Salvato inserimento calorie Huawei: {int(h_cal)} kcal (Garmin: {cal_gm} kcal)."
             if peso_att is not None:
-                st.session_state["prev_domani"] = calcola_previsione_domani(
+                stress_per_prev = nuovo_stress_hw if nuovo_stress_hw is not None else stress_gm_clean
+                calcola_previsione_domani(
                     peso_att, assunte_previste, tot_agg, vino_tot,
-                    int(h_str) if h_str > 0 else gm.get("stress"), bb_eff, has_garmin=has_garmin, salva=True
+                    stress_per_prev, bb_eff, has_garmin=has_garmin, salva=True
                 )
             st.rerun()
 
-# 3. PREVISIONE PESO COMPATTA + BARRE RITENZIONE / GRASSO + BARRA RECUPERO FISICO
-prev_tuple = st.session_state.get("prev_domani")
-if prev_tuple is None and peso_att is not None:
-    prev_tuple = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=False)
+# 3. PREVISIONE PESO (SEMPRE AGGIORNATA AI VALORI CORRENTI) + BARRE RITENZIONE/GRASSO + BARRA RECUPERO
+prev_info_live = None
+if peso_att is not None:
+    prev_info_live = calcola_previsione_domani(
+        peso_att, assunte_previste, cal_bruciate, vino_tot,
+        stress_eff, bb_eff, has_garmin=has_garmin, salva=False
+    )
 
-if prev_tuple:
-    prev_kg, prev_delta, corr_sp, n_camp, infl_rit, infl_fat, pct_rit, pct_fat, fonte_prev = prev_tuple
-    diff_75 = round(peso_att - PESO_TARGET, 2) if peso_att is not None else 0.0
-    confronto_ieri = f" • Ieri: {peso_ieri:.2f} ({peso_att - peso_ieri:+.2f})" if (peso_att is not None and peso_ieri is not None) else ""
+if prev_info_live:
+    prev_kg = prev_info_live["previsto"]
+    prev_delta = prev_info_live["delta"]
+    prev_grezzo = prev_info_live["grezzo"]
+    corr_sp = prev_info_live["corr"]
+    n_camp = prev_info_live["n_camp"]
+    fonte_corr = prev_info_live["fonte_corr"]
+    n_anomali = prev_info_live["n_anomali"]
+    infl_rit = prev_info_live["infl_rit"]
+    infl_fat = prev_info_live["infl_fat"]
+    pct_rit = prev_info_live["pct_rit"]
+    pct_fat = prev_info_live["pct_fat"]
+    fonte_prev = prev_info_live["fonte"]
+
+    if fonte_corr == "calibrazione":
+        riga_learn = f"Adattamento personale: in calibrazione ({n_camp}/2 giorni puliti)"
+    else:
+        anom_txt = f" • {n_anomali} sbalz. frenati" if n_anomali > 0 else ""
+        riga_learn = f"Adattamento personale: {corr_sp:+.2f} kg (su {n_camp} gg • {fonte_corr}{anom_txt})"
+
+    diff_75 = round(peso_att - PESO_TARGET, 2)
+    confronto_ieri = f" • Ieri: {peso_ieri:.2f} ({peso_att - peso_ieri:+.2f})" if peso_ieri is not None else ""
     st.markdown(
         f'<div class="vs-card-dark">'
         f'<div class="vs-eyebrow">Previsione peso domani • fonte {fonte_prev}</div>'
         f'<div class="vs-big-num">{prev_kg:.2f} kg<span class="vs-pill-dark">{prev_delta:+.2f} kg</span></div>'
         f'<div class="vs-sub-dark">Attuale: {peso_att:.2f} • Target 75 ({diff_75:+.2f}){confronto_ieri}</div>'
+        f'<div class="vs-learn-pill">{riga_learn} • Base teorica: {prev_grezzo:.2f} kg</div>'
         f'</div>',
         unsafe_allow_html=True
     )
 else:
+    prev_kg = prev_grezzo = None
+    corr_sp, n_camp, fonte_corr = 0.0, 0, "calibrazione"
     _, _, infl_rit, infl_fat, pct_rit, pct_fat = calcola_contributi_previsione(
         76.0, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin
     )
@@ -1481,14 +1871,17 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-# REPORT PREVISIONE VS PESO REALE
+# REPORT PREVISIONE VS PESO REALE + ANALISI RISPOSTA DEL CORPO
 righe_report = costruisci_report_previsioni()
 verificate = [r for r in righe_report if r["previsto"] is not None and r["reale"] is not None and r["scarto"] is not None]
+verificate_grezze = [r for r in verificate if r["scarto_grezzo"] is not None]
+analisi = analizza_risposta_corpo()
 
 with st.expander("Report: Peso previsto vs Peso reale", expanded=bool(verificate)):
     if verificate:
         ultimo = verificate[0]
         mae_tot = sum(abs(r["scarto"]) for r in verificate) / len(verificate)
+        mae_gr_txt = f"{sum(abs(r['scarto_grezzo']) for r in verificate_grezze) / len(verificate_grezze):.2f} kg" if verificate_grezze else "in attesa"
         sc_gm = [abs(r["scarto"]) for r in verificate if r["fonte"] == "garmin"]
         sc_hw = [abs(r["scarto"]) for r in verificate if r["fonte"] == "huawei"]
         mae_gm = f"{sum(sc_gm)/len(sc_gm):.2f}" if sc_gm else "--"
@@ -1501,7 +1894,8 @@ with st.expander("Report: Peso previsto vs Peso reale", expanded=bool(verificate
             f'<div><div class="vs-stat-lbl">Scarto</div><div class="vs-stat-val">{ultimo["scarto"]:+.2f} kg</div></div>'
             f'</div>'
             f'<div style="font-size:11.5px;color:#475569;font-weight:700;margin-bottom:6px;">'
-            f'MAE tot: {mae_tot:.2f} kg • MAE Garmin: {mae_gm} kg • MAE Huawei: {mae_hw} kg'
+            f'Errore medio (MAE): {mae_tot:.2f} kg • Senza adattamento: {mae_gr_txt}<br>'
+            f'MAE Garmin: {mae_gm} kg • MAE Huawei: {mae_hw} kg'
             f'</div>',
             unsafe_allow_html=True
         )
@@ -1509,21 +1903,50 @@ with st.expander("Report: Peso previsto vs Peso reale", expanded=bool(verificate
             p_s = f'{r["previsto"]:.2f}' if r["previsto"] is not None else "--"
             r_s = f'{r["reale"]:.2f}' if r["reale"] is not None else "in attesa"
             sc_s = f'{r["scarto"]:+.2f} kg' if r["scarto"] is not None else "--"
+            gr_s = f' (base {r["grezzo"]:.2f})' if r["grezzo"] is not None else ""
             st.markdown(
                 f'<div class="vs-report-row">'
                 f'<span><b>{r["verifica"]}</b> <span style="color:#64748b;">({r["fonte"]})</span></span>'
-                f'<span>Prev: <b>{p_s}</b> • Reale: <b>{r_s}</b> • <b>{sc_s}</b></span>'
+                f'<span>Prev: <b>{p_s}</b>{gr_s} • Reale: <b>{r_s}</b> • <b>{sc_s}</b></span>'
                 f'</div>',
                 unsafe_allow_html=True
             )
     else:
         st.caption("Appena avrai almeno una previsione salvata e il peso reale del giorno dopo, qui comparirà il confronto.")
 
+    # Riquadro apprendimento per singoli fattori (ultimi 30 giorni)
+    if analisi["diff_vino"] is not None:
+        vino_txt = f"<b>Vino (effetto extra reale):</b> {analisi['diff_vino']:+.2f} kg rispetto ai giorni senza vino ({analisi['n_vino']} gg con, {analisi['n_no_vino']} senza)"
+    else:
+        vino_txt = f"<b>Vino:</b> in raccolta dati ({analisi['n_vino']}/{MIN_CAMPIONI_FATTORI} gg con vino, {analisi['n_no_vino']}/{MIN_CAMPIONI_FATTORI} senza)"
+
+    if analisi["diff_stress"] is not None:
+        str_txt = f"<b>Stress alto (≥ {SOGLIA_STRESS_ATTENZIONE}):</b> {analisi['diff_stress']:+.2f} kg extra rispetto ai giorni calmi ({analisi['n_stress_alto']} gg alti, {analisi['n_stress_ok']} normali)"
+    else:
+        str_txt = f"<b>Stress alto (≥ {SOGLIA_STRESS_ATTENZIONE}):</b> in raccolta dati ({analisi['n_stress_alto']}/{MIN_CAMPIONI_FATTORI} gg alti, {analisi['n_stress_ok']}/{MIN_CAMPIONI_FATTORI} normali)"
+
+    if analisi["diff_kcal_gg"] is not None:
+        segno_meta = "meno" if analisi["diff_kcal_gg"] > 0 else "più"
+        kcal_abs = abs(analisi["diff_kcal_gg"])
+        meta_txt = f"<b>Consumo reale stimato:</b> circa {kcal_abs} kcal/giorno in {segno_meta} della formula teorica (su {analisi['n_puliti']} gg puliti)"
+    else:
+        meta_txt = f"<b>Consumo reale stimato:</b> in raccolta dati ({analisi['n_puliti']}/{MIN_CAMPIONI_METABOLICO} gg puliti negli ultimi {GIORNI_FINESTRA_FATTORI} gg)"
+
+    st.markdown(
+        f'<div class="vs-learn-box">'
+        f'<div class="vs-learn-title">Cosa sta imparando sul tuo corpo (ultimi {GIORNI_FINESTRA_FATTORI} giorni)</div>'
+        f'• {vino_txt}<br>'
+        f'• {str_txt}<br>'
+        f'• {meta_txt}'
+        f'</div>',
+        unsafe_allow_html=True
+    )
+
     if peso_att is not None and st.button("Aggiorna confronto con peso di oggi", key="btn_agg_report"):
         aggiorna_verifica_peso_reale(oggi_str, peso_att)
         st.rerun()
 
-# MISURE DEL CORPO (RIASSUNTO COMPATTO + MODIFICA IN TENDINA)
+# MISURE DEL CORPO
 st.markdown(
     f'<div class="vs-card">'
     f'<div class="vs-card-title">Misure del corpo</div>'
@@ -1556,7 +1979,7 @@ with st.form("form_vino"):
     if st.form_submit_button("Salva vino"):
         set_huawei(vino_pranzo=int(vp_in), vino_cena=int(vc_in))
         if peso_att is not None:
-            st.session_state["prev_domani"] = calcola_previsione_domani(
+            calcola_previsione_domani(
                 peso_att, deficit + (int(vp_in) + int(vc_in)) * KCAL_VINO, cal_bruciate,
                 int(vp_in) + int(vc_in), stress_eff, bb_eff, has_garmin=has_garmin, salva=True
             )
@@ -1572,6 +1995,7 @@ if c_coach.button("Analisi Coach", type="primary"):
             f"{PROFILO_UTENTE}\nOra: {ora_now.strftime('%H:%M')} -> consiglia ESCLUSIVAMENTE per {pasto_target}.\n"
             f"Calorie previste+vino: {assunte_previste} kcal • Bonus bruciate: +{cal_bruciate} kcal • Bilancio: {bilancio_kcal:+d} kcal.\n"
             f"Influsso ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%), "
+            f"adattamento personale {corr_sp:+.2f} kg (su {n_camp} gg), "
             f"recupero fisico {rec_pct}% ({rec['stato']}, {rec['ultima_corsa']}), peso {peso_att} kg vs 75 kg."
         )
 if c_spiega.button("Spiegazione giornata"):
@@ -1579,7 +2003,7 @@ if c_spiega.button("Spiegazione giornata"):
         st.session_state["coach_txt"] = chiedi_coach(
             f"{PROFILO_UTENTE}\nSintetizza in 4-5 righe la giornata: cibo {deficit}, vino {vino_tot} bicch., bruciate {cal_bruciate}, "
             f"bilancio {bilancio_kcal:+d}, ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%), "
-            f"recupero fisico {rec_pct}% ({rec['ultima_corsa']})."
+            f"adattamento personale {corr_sp:+.2f} kg, recupero fisico {rec_pct}% ({rec['ultima_corsa']})."
         )
 if st.session_state.get("coach_txt"):
     st.info(st.session_state["coach_txt"])
@@ -1594,6 +2018,7 @@ with st.form("form_domanda_coach"):
                 st.session_state["risposta_domanda"] = chiedi_coach(
                     f"{PROFILO_UTENTE}\nPeso {peso_att} kg, bilancio {bilancio_kcal:+d}, vino {vino_tot}, "
                     f"ritenzione {infl_rit}/100 ({pct_rit}%), grasso {infl_fat}/100 ({pct_fat}%), "
+                    f"adattamento personale {corr_sp:+.2f} kg, "
                     f"recupero fisico {rec_pct}% ({rec['stato']}, {rec['ultima_corsa']}).\nDomanda: {testo_dom}"
                 )
         else:
@@ -1615,7 +2040,10 @@ if cc1.button("Chiudi Giornata", type="primary" if not chiusa else "secondary"):
     st.session_state["giornata_conclusa"] = True
     st.session_state["ora_chiusura"] = ora_now
     if peso_att is not None:
-        st.session_state["prev_domani"] = calcola_previsione_domani(peso_att, assunte_previste, cal_bruciate, vino_tot, stress_eff, bb_eff, has_garmin=has_garmin, salva=True)
+        calcola_previsione_domani(
+            peso_att, assunte_previste, cal_bruciate, vino_tot,
+            stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+        )
     salva_gist({"chiusura_giornata": {"data": oggi_str, "attiva": True, "ora": ora_now}})
     st.rerun()
 
