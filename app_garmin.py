@@ -321,6 +321,84 @@ div[data-baseweb="base-input"] input,
     margin-bottom: 4px;
 }
 
+.vs-avg-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin: 8px 0 10px 0;
+}
+.vs-avg-card {
+    background: #f8fafc;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 14px;
+    padding: 9px 8px;
+    text-align: center;
+}
+.vs-avg-card-active {
+    background: #ecfdf5;
+    border-color: #059669;
+    box-shadow: 0 2px 8px rgba(5, 150, 105, 0.14);
+}
+.vs-avg-lbl {
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    color: #475569 !important;
+}
+.vs-avg-val {
+    font-size: 19px;
+    font-weight: 800;
+    color: #0f172a !important;
+    margin: 3px 0;
+}
+.vs-avg-diff {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-bottom: 3px;
+}
+.vs-avg-sub {
+    font-size: 10px;
+    color: #64748b !important;
+    font-weight: 600;
+}
+.vs-chart-box {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 14px;
+    padding: 10px 12px 8px 12px;
+    margin-top: 6px;
+}
+.vs-chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #334155 !important;
+    margin-bottom: 6px;
+}
+.vs-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.vs-legend-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    display: inline-block;
+}
+.vs-chart-meta {
+    font-size: 11px;
+    color: #475569 !important;
+    font-weight: 600;
+    margin-top: 6px;
+    text-align: center;
+}
+
 .vs-grid-3 {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -457,6 +535,13 @@ div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"] {
     .vs-grid-4 {
         gap: 4px !important;
     }
+    .vs-avg-grid {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 6px;
+    }
+    .vs-avg-val {
+        font-size: 17.5px;
+    }
     .vs-device-row {
         font-size: 12px !important;
     }
@@ -471,6 +556,7 @@ div[data-testid="stFormSubmitButton"] > button[kind="primaryFormSubmit"] {
 """, unsafe_allow_html=True)
 
 TZ_ITALIA = ZoneInfo("Europe/Rome")
+DATA_START_MEDIE = datetime(2027, 1, 1).date()
 TETTO_KCAL = 1600
 DEFICIT_DEFAULT = 2000
 KCAL_VINO = 100
@@ -1144,7 +1230,6 @@ def calcola_recupero_fisico(corse_recenti, hw, gm, has_garmin, rec_manuale=None)
             elif stress_val >= 31:
                 pen_stress = int(min(10, round(3 + (stress_val - 31) * 0.5)))
 
-        # Body Battery Garmin: ignorata se oggi stai usando Huawei o se Garmin non è sincronizzato oggi
         bb_val = sanifica_bb(gm.get("body_battery")) if (has_garmin and not sta_usando_hw_stress) else None
         pen_bb = 0
         if bb_val is not None:
@@ -1290,7 +1375,6 @@ def get_correzione_appresa_corpo(fonte="misto"):
         if sg is None:
             continue
 
-        # Frena le singole mattinate anomale (cena salata, sonno pessimo, ecc.)
         if abs(sg) > SOGLIA_ANOMALIA_KG:
             w_anom = 0.3
             n_anomali += 1
@@ -1392,10 +1476,21 @@ def analizza_risposta_corpo():
     }
 
 
-def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot, stress_val=None, bb_val=None, has_garmin=False, salva=True):
+def calcola_previsione_domani(peso_kg, assunte_previste, cal_bruciate, vino_tot, stress_val=None, bb_val=None, has_garmin=False, salva=True, cal_gm_oggi=None, cal_hw_oggi=None):
     if peso_kg is None:
         return None
-    fonte = "garmin" if (has_garmin and to_int(cal_bruciate, 0) > 0) else "huawei"
+
+    c_gm_v = to_int(cal_gm_oggi, 0) if (has_garmin and cal_gm_oggi is not None) else (to_int(cal_bruciate, 0) if has_garmin else 0)
+    c_hw_v = to_int(cal_hw_oggi, 0) if cal_hw_oggi is not None else (0 if has_garmin else to_int(cal_bruciate, 0))
+    if c_gm_v > 0 and c_hw_v > 0:
+        fonte = "garmin+huawei"
+    elif c_gm_v > 0:
+        fonte = "garmin"
+    elif c_hw_v > 0:
+        fonte = "huawei"
+    else:
+        fonte = "solo base"
+
     s_clean = sanifica_stress(stress_val)
     b_clean = sanifica_bb(bb_val)
 
@@ -1554,6 +1649,191 @@ def sync_garmin_sommando_huawei():
     return st.session_state["garmin_oggi"], n_corse, err_corse
 
 
+def estrai_pesate_ordinate(misure_list):
+    by_date = {}
+    for m in (misure_list or []):
+        if not isinstance(m, dict):
+            continue
+        d_raw = str(m.get("data") or "").strip()[:10]
+        p = to_float(m.get("peso_kg"), None)
+        if not d_raw or p is None or p <= 0:
+            continue
+        try:
+            d_obj = datetime.fromisoformat(d_raw).date()
+        except Exception:
+            continue
+        by_date[d_obj] = round(float(p), 2)
+    return sorted(by_date.items(), key=lambda x: x[0])
+
+
+def calcola_statistiche_periodo(pesate, data_rif, giorni, solo_da_inizio=False):
+    if not pesate:
+        return {
+            "punti": [], "media": None, "peso_rif": None, "data_rif_eff": None,
+            "diff_media": None, "diff_inizio": None, "primo_peso": None,
+            "min_kg": None, "max_kg": None, "d_start": None, "d_end": data_rif,
+        }
+
+    p_rif, d_rif_eff = None, None
+    for d, p in reversed(pesate):
+        if d <= data_rif:
+            d_rif_eff, p_rif = d, p
+            break
+
+    d_start_teorico = data_rif - timedelta(days=giorni - 1)
+    d_start = max(DATA_START_MEDIE, d_start_teorico) if solo_da_inizio else d_start_teorico
+    punti = [(d, p) for (d, p) in pesate if d_start <= d <= data_rif]
+
+    if not punti:
+        return {
+            "punti": [], "media": None, "peso_rif": p_rif, "data_rif_eff": d_rif_eff,
+            "diff_media": None, "diff_inizio": None, "primo_peso": None,
+            "min_kg": None, "max_kg": None, "d_start": d_start, "d_end": data_rif,
+        }
+
+    valori = [p for _, p in punti]
+    media = round(sum(valori) / len(valori), 2)
+    primo_peso = valori[0]
+    diff_media = round(p_rif - media, 2) if p_rif is not None else None
+    diff_inizio = round(p_rif - primo_peso, 2) if p_rif is not None else None
+
+    return {
+        "punti": punti,
+        "media": media,
+        "peso_rif": p_rif,
+        "data_rif_eff": d_rif_eff,
+        "diff_media": diff_media,
+        "diff_inizio": diff_inizio,
+        "primo_peso": primo_peso,
+        "min_kg": round(min(valori), 2),
+        "max_kg": round(max(valori), 2),
+        "d_start": d_start,
+        "d_end": data_rif,
+    }
+
+
+def badge_diff_peso(diff_val):
+    if diff_val is None:
+        return "--", "#e2e8f0", "#64748b"
+    if diff_val < 0:
+        return f"{diff_val:+.2f} kg", "#d1fae5", "#065f46"
+    if diff_val > 0:
+        return f"{diff_val:+.2f} kg", "#fee2e2", "#991b1b"
+    return "0.00 kg", "#e2e8f0", "#334155"
+
+
+def genera_svg_grafico_peso(stats):
+    punti = stats.get("punti") or []
+    media = stats.get("media")
+    peso_rif = stats.get("peso_rif")
+    if not punti or media is None:
+        return ""
+
+    w, h = 640, 240
+    pad_l, pad_r, pad_t, pad_b = 54, 20, 20, 34
+    pw = w - pad_l - pad_r
+    ph = h - pad_t - pad_b
+
+    vals = [p for _, p in punti] + [media]
+    if peso_rif is not None:
+        vals.append(peso_rif)
+
+    v_min, v_max = min(vals), max(vals)
+    span = v_max - v_min
+    if span < 0.4:
+        mid = (v_max + v_min) / 2.0
+        y_min, y_max = mid - 0.5, mid + 0.5
+    else:
+        pad_y = max(0.2, span * 0.14)
+        y_min, y_max = v_min - pad_y, v_max + pad_y
+
+    def y_px(val):
+        return pad_t + ((y_max - val) / (y_max - y_min)) * ph
+
+    d_min, d_max = punti[0][0], punti[-1][0]
+    tot_gg = max(1, (d_max - d_min).days)
+
+    def x_px(d_obj):
+        if len(punti) == 1:
+            return pad_l + (pw / 2.0)
+        return pad_l + ((d_obj - d_min).days / tot_gg) * pw
+
+    grid_parts = []
+    for i in range(4):
+        frac = i / 3.0
+        val_g = y_max - frac * (y_max - y_min)
+        yg = pad_t + frac * ph
+        grid_parts.append(
+            f'<line x1="{pad_l}" y1="{yg:.1f}" x2="{w - pad_r}" y2="{yg:.1f}" stroke="#e2e8f0" stroke-width="1"/>'
+            f'<text x="{pad_l - 8}" y="{yg + 4:.1f}" text-anchor="end" font-size="11" font-weight="600" fill="#475569">{val_g:.1f}</text>'
+        )
+
+    x_labels = []
+    if len(punti) == 1:
+        x_labels.append(
+            f'<text x="{pad_l + pw/2:.1f}" y="{h - 10}" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">{d_min.strftime("%d/%m/%y")}</text>'
+        )
+    else:
+        x_labels.append(
+            f'<text x="{pad_l}" y="{h - 10}" text-anchor="start" font-size="11" font-weight="600" fill="#475569">{d_min.strftime("%d/%m/%y")}</text>'
+        )
+        if tot_gg >= 4:
+            d_mid = d_min + timedelta(days=tot_gg // 2)
+            x_labels.append(
+                f'<text x="{pad_l + pw/2:.1f}" y="{h - 10}" text-anchor="middle" font-size="11" font-weight="600" fill="#475569">{d_mid.strftime("%d/%m/%y")}</text>'
+            )
+        x_labels.append(
+            f'<text x="{w - pad_r}" y="{h - 10}" text-anchor="end" font-size="11" font-weight="600" fill="#475569">{d_max.strftime("%d/%m/%y")}</text>'
+        )
+
+    coords = [(x_px(d), y_px(p), d, p) for d, p in punti]
+    line_svg, area_svg = "", ""
+    if len(coords) >= 2:
+        pts_str = " ".join(f"{x:.1f},{y:.1f}" for x, y, _, _ in coords)
+        y_base = pad_t + ph
+        area_pts = f"{coords[0][0]:.1f},{y_base:.1f} {pts_str} {coords[-1][0]:.1f},{y_base:.1f}"
+        area_svg = f'<polygon points="{area_pts}" fill="url(#vsPesoGrad)"/>'
+        line_svg = f'<polyline points="{pts_str}" fill="none" stroke="#059669" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>'
+
+    ym = y_px(media)
+    media_svg = f'<line x1="{pad_l}" y1="{ym:.1f}" x2="{w - pad_r}" y2="{ym:.1f}" stroke="#0284c7" stroke-width="2" stroke-dasharray="7,5"/>'
+    rif_svg = ""
+    if peso_rif is not None:
+        yr = y_px(peso_rif)
+        rif_svg = f'<line x1="{pad_l}" y1="{yr:.1f}" x2="{w - pad_r}" y2="{yr:.1f}" stroke="#d97706" stroke-width="1.8" stroke-dasharray="3,4"/>'
+
+    dots = []
+    if len(coords) <= 45:
+        for i, (x, y, d, p) in enumerate(coords):
+            is_last = (i == len(coords) - 1)
+            r = 4.6 if is_last else 3.2
+            stroke = "#0f172a" if is_last else "#ffffff"
+            sw = 1.8 if is_last else 1.2
+            dots.append(
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="#059669" stroke="{stroke}" stroke-width="{sw}">'
+                f'<title>{d.strftime("%d/%m/%Y")}: {p:.2f} kg</title></circle>'
+            )
+    else:
+        idx_min = min(range(len(coords)), key=lambda k: coords[k][3])
+        idx_max = max(range(len(coords)), key=lambda k: coords[k][3])
+        for idx in sorted({0, idx_min, idx_max, len(coords) - 1}):
+            x, y, d, p = coords[idx]
+            dots.append(
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4.2" fill="#059669" stroke="#0f172a" stroke-width="1.5">'
+                f'<title>{d.strftime("%d/%m/%Y")}: {p:.2f} kg</title></circle>'
+            )
+
+    return (
+        f'<svg viewBox="0 0 {w} {h}" style="width:100%;height:auto;display:block;" role="img">'
+        f'<defs><linearGradient id="vsPesoGrad" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0%" stop-color="#10b981" stop-opacity="0.22"/>'
+        f'<stop offset="100%" stop-color="#10b981" stop-opacity="0.01"/>'
+        f'</linearGradient></defs>'
+        + "".join(grid_parts) + area_svg + media_svg + rif_svg + line_svg + "".join(dots) + "".join(x_labels)
+        + '</svg>'
+    )
+
+
 def chiedi_coach(prompt_utente):
     if not GEMINI_API_KEY:
         return "GEMINI_API_KEY non configurata."
@@ -1622,7 +1902,8 @@ with col_top1:
                 if peso_att is not None:
                     calcola_previsione_domani(
                         peso_att, int(nuovo_def) + kcal_vino, cal_bruciate, vino_tot,
-                        stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+                        stress_eff, bb_eff, has_garmin=has_garmin, salva=True,
+                        cal_gm_oggi=cal_gm, cal_hw_oggi=cal_hw
                     )
                 st.rerun()
 
@@ -1639,7 +1920,8 @@ with col_top2:
             st.session_state["msg_garmin"] = msg_g if ok_g else f"⚠️ {msg_g}"
             calcola_previsione_domani(
                 float(peso_in), assunte_previste, cal_bruciate, vino_tot,
-                stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+                stress_eff, bb_eff, has_garmin=has_garmin, salva=True,
+                cal_gm_oggi=cal_gm, cal_hw_oggi=cal_hw
             )
             st.rerun()
 
@@ -1713,7 +1995,8 @@ with d_col1:
                 stress_sync = stress_hw_clean if stress_hw_clean is not None else res.get("stress")
                 calcola_previsione_domani(
                     peso_att, assunte_previste, res["calorie_sommate_huawei"],
-                    vino_tot, stress_sync, res.get("body_battery"), has_garmin=True, salva=True
+                    vino_tot, stress_sync, res.get("body_battery"), has_garmin=True, salva=True,
+                    cal_gm_oggi=res["calorie_attive"], cal_hw_oggi=res["calorie_huawei_sommate"]
                 )
             st.rerun()
         except Exception as e:
@@ -1772,7 +2055,8 @@ with d_col2:
                 stress_per_prev = nuovo_stress_hw if nuovo_stress_hw is not None else stress_gm_clean
                 calcola_previsione_domani(
                     peso_att, assunte_previste, tot_agg, vino_tot,
-                    stress_per_prev, bb_eff, has_garmin=has_garmin, salva=True
+                    stress_per_prev, bb_eff, has_garmin=has_garmin, salva=True,
+                    cal_gm_oggi=cal_gm if has_garmin else 0, cal_hw_oggi=int(h_cal)
                 )
             st.rerun()
 
@@ -1781,7 +2065,8 @@ prev_info_live = None
 if peso_att is not None:
     prev_info_live = calcola_previsione_domani(
         peso_att, assunte_previste, cal_bruciate, vino_tot,
-        stress_eff, bb_eff, has_garmin=has_garmin, salva=False
+        stress_eff, bb_eff, has_garmin=has_garmin, salva=False,
+        cal_gm_oggi=cal_gm, cal_hw_oggi=cal_hw
     )
 
 if prev_info_live:
@@ -1804,11 +2089,12 @@ if prev_info_live:
         anom_txt = f" • {n_anomali} sbalz. frenati" if n_anomali > 0 else ""
         riga_learn = f"Adattamento personale: {corr_sp:+.2f} kg (su {n_camp} gg • {fonte_corr}{anom_txt})"
 
+    eyebrow_fonte = "solo base (nessun dato orologio)" if fonte_prev == "solo base" else f"fonte {fonte_prev}"
     diff_75 = round(peso_att - PESO_TARGET, 2)
     confronto_ieri = f" • Ieri: {peso_ieri:.2f} ({peso_att - peso_ieri:+.2f})" if peso_ieri is not None else ""
     st.markdown(
         f'<div class="vs-card-dark">'
-        f'<div class="vs-eyebrow">Previsione peso domani • fonte {fonte_prev}</div>'
+        f'<div class="vs-eyebrow">Previsione peso domani • {eyebrow_fonte}</div>'
         f'<div class="vs-big-num">{prev_kg:.2f} kg<span class="vs-pill-dark">{prev_delta:+.2f} kg</span></div>'
         f'<div class="vs-sub-dark">Attuale: {peso_att:.2f} • Target 75 ({diff_75:+.2f}){confronto_ieri}</div>'
         f'<div class="vs-learn-pill">{riga_learn} • Base teorica: {prev_grezzo:.2f} kg</div>'
@@ -1882,7 +2168,7 @@ with st.expander("Report: Peso previsto vs Peso reale", expanded=bool(verificate
         ultimo = verificate[0]
         mae_tot = sum(abs(r["scarto"]) for r in verificate) / len(verificate)
         mae_gr_txt = f"{sum(abs(r['scarto_grezzo']) for r in verificate_grezze) / len(verificate_grezze):.2f} kg" if verificate_grezze else "in attesa"
-        sc_gm = [abs(r["scarto"]) for r in verificate if r["fonte"] == "garmin"]
+        sc_gm = [abs(r["scarto"]) for r in verificate if r["fonte"] in ("garmin", "garmin+huawei")]
         sc_hw = [abs(r["scarto"]) for r in verificate if r["fonte"] == "huawei"]
         mae_gm = f"{sum(sc_gm)/len(sc_gm):.2f}" if sc_gm else "--"
         mae_hw = f"{sum(sc_hw)/len(sc_hw):.2f}" if sc_hw else "--"
@@ -1914,7 +2200,6 @@ with st.expander("Report: Peso previsto vs Peso reale", expanded=bool(verificate
     else:
         st.caption("Appena avrai almeno una previsione salvata e il peso reale del giorno dopo, qui comparirà il confronto.")
 
-    # Riquadro apprendimento per singoli fattori (ultimi 30 giorni)
     if analisi["diff_vino"] is not None:
         vino_txt = f"<b>Vino (effetto extra reale):</b> {analisi['diff_vino']:+.2f} kg rispetto ai giorni senza vino ({analisi['n_vino']} gg con, {analisi['n_no_vino']} senza)"
     else:
@@ -1945,6 +2230,129 @@ with st.expander("Report: Peso previsto vs Peso reale", expanded=bool(verificate
     if peso_att is not None and st.button("Aggiorna confronto con peso di oggi", key="btn_agg_report"):
         aggiorna_verifica_peso_reale(oggi_str, peso_att)
         st.rerun()
+
+# MEDIE PESO E GRAFICO (DA VENERDÌ 1 GENNAIO 2027)
+pesate_ord = estrai_pesate_ordinate(misure)
+periodi_avg = [
+    ("Settimanale", 7),
+    ("Mensile", 30),
+    ("3 Mesi", 90),
+    ("Annua", 365),
+]
+
+with st.expander("Medie Peso e Grafico (dal 01/01/2027)", expanded=True):
+    if not pesate_ord:
+        st.info("Inserisci almeno una pesata per calcolare le medie e vedere il grafico.")
+    else:
+        modalita_avg = st.radio(
+            "Modalità medie",
+            ["Storico fino alla data scelta", "Solo dal 01/01/2027 in poi"],
+            horizontal=True,
+            label_visibility="collapsed",
+            key="avg_modalita",
+        )
+        solo_nuovo_ciclo = (modalita_avg == "Solo dal 01/01/2027 in poi")
+        stats_per_periodo = {}
+
+        if solo_nuovo_ciclo:
+            p_base_1gen, d_base_1gen = None, None
+            for d, p in pesate_ord:
+                if d == DATA_START_MEDIE:
+                    d_base_1gen, p_base_1gen = d, p
+                    break
+            if p_base_1gen is None:
+                for d, p in pesate_ord:
+                    if d > DATA_START_MEDIE:
+                        d_base_1gen, p_base_1gen = d, p
+                        break
+            if p_base_1gen is None:
+                for d, p in reversed(pesate_ord):
+                    if d < DATA_START_MEDIE:
+                        d_base_1gen, p_base_1gen = d, p
+                        break
+
+            d_fine_ciclo = max(DATA_START_MEDIE, pesate_ord[-1][0])
+            for nome_p, n_gg in periodi_avg:
+                s = calcola_statistiche_periodo(pesate_ord, d_fine_ciclo, n_gg, solo_da_inizio=True)
+                s["peso_rif"] = p_base_1gen
+                s["data_rif_eff"] = d_base_1gen
+                s["diff_media"] = round(s["media"] - p_base_1gen, 2) if (s["media"] is not None and p_base_1gen is not None) else None
+                s["diff_inizio"] = round(s["punti"][-1][1] - p_base_1gen, 2) if (s["punti"] and p_base_1gen is not None) else None
+                stats_per_periodo[nome_p] = s
+
+            rif_val_txt = f"{p_base_1gen:.2f} kg" if p_base_1gen is not None else "--"
+            rif_data_txt = d_base_1gen.strftime("%d/%m/%Y") if d_base_1gen else "N/D"
+            st.caption(f"Nuovo ciclo dal 01/01/2027 • Peso base ({rif_data_txt}): **{rif_val_txt}** • Segno +/-: media del periodo rispetto al peso base.")
+        else:
+            ieri_default = max(DATA_START_MEDIE, now_it().date() - timedelta(days=1))
+            data_rif_sel = st.date_input(
+                "Data di riferimento (predefinita: ieri)",
+                value=ieri_default,
+                format="DD/MM/YYYY",
+                key="avg_data_rif",
+            )
+            for nome_p, n_gg in periodi_avg:
+                stats_per_periodo[nome_p] = calcola_statistiche_periodo(pesate_ord, data_rif_sel, n_gg, solo_da_inizio=False)
+
+            ref_s = stats_per_periodo["Settimanale"]
+            p_rif_v, d_rif_v = ref_s["peso_rif"], ref_s["data_rif_eff"]
+            if p_rif_v is not None and d_rif_v is not None:
+                nota_fallback = "" if d_rif_v == data_rif_sel else f" (nessuna pesata il {data_rif_sel.strftime('%d/%m/%Y')}, usato il {d_rif_v.strftime('%d/%m/%Y')})"
+                st.caption(f"Peso di riferimento ({d_rif_v.strftime('%d/%m/%Y')}): **{p_rif_v:.2f} kg**{nota_fallback} • Segno +/-: quanto hai preso (+) o perso (-) rispetto alla media.")
+            else:
+                st.caption("Nessuna pesata trovata fino alla data scelta.")
+
+        periodo_scelto = st.radio(
+            "Seleziona la media per il grafico",
+            [nome_p for nome_p, _ in periodi_avg],
+            horizontal=True,
+            key="avg_periodo_scelto",
+        )
+
+        cards_html = []
+        for nome_p, _ in periodi_avg:
+            s = stats_per_periodo[nome_p]
+            cls_act = " vs-avg-card-active" if nome_p == periodo_scelto else ""
+            val_s = f"{s['media']:.2f} kg" if s["media"] is not None else "--"
+            diff_txt, bg_d, txt_d = badge_diff_peso(s["diff_media"])
+            n_pts = len(s["punti"])
+            lbl_pesate = "pesata" if n_pts == 1 else "pesate"
+            sub_s = f"su {n_pts} {lbl_pesate}"
+            cards_html.append(
+                f'<div class="vs-avg-card{cls_act}">'
+                f'<div class="vs-avg-lbl">{nome_p}</div>'
+                f'<div class="vs-avg-val">{val_s}</div>'
+                f'<div class="vs-avg-diff" style="background:{bg_d};color:{txt_d};">{diff_txt}</div>'
+                f'<div class="vs-avg-sub">{sub_s}</div>'
+                f'</div>'
+            )
+
+        st.markdown('<div class="vs-avg-grid">' + "".join(cards_html) + '</div>', unsafe_allow_html=True)
+
+        stats_sel = stats_per_periodo[periodo_scelto]
+        svg_html = genera_svg_grafico_peso(stats_sel)
+        if svg_html:
+            rif_lbl_leg = f"Peso rif. {stats_sel['peso_rif']:.2f} kg" if stats_sel["peso_rif"] is not None else "Peso rif. N/D"
+            d_ini_s = stats_sel["punti"][0][0].strftime("%d/%m/%y")
+            d_fin_s = stats_sel["punti"][-1][0].strftime("%d/%m/%y")
+            diff_ini_txt = f"{stats_sel['diff_inizio']:+.2f} kg" if stats_sel["diff_inizio"] is not None else "--"
+            lbl_ini = "Ultima vs 01/01" if solo_nuovo_ciclo else "Inizio→Rif"
+
+            st.markdown(
+                f'<div class="vs-chart-box">'
+                f'<div class="vs-chart-legend">'
+                f'<span class="vs-legend-item"><span class="vs-legend-dot" style="background:#059669;"></span>Peso ({periodo_scelto})</span>'
+                f'<span class="vs-legend-item"><span class="vs-legend-dot" style="background:#0284c7;"></span>Media {stats_sel["media"]:.2f} kg</span>'
+                f'<span class="vs-legend-item"><span class="vs-legend-dot" style="background:#d97706;"></span>{rif_lbl_leg}</span>'
+                f'</div>'
+                f'{svg_html}'
+                f'<div class="vs-chart-meta">'
+                f'Dal {d_ini_s} al {d_fin_s} • Min {stats_sel["min_kg"]:.2f} • Max {stats_sel["max_kg"]:.2f} • {lbl_ini}: {diff_ini_txt}'
+                f'</div></div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.caption("Nessuna pesata registrata nel periodo selezionato.")
 
 # MISURE DEL CORPO
 st.markdown(
@@ -1981,7 +2389,8 @@ with st.form("form_vino"):
         if peso_att is not None:
             calcola_previsione_domani(
                 peso_att, deficit + (int(vp_in) + int(vc_in)) * KCAL_VINO, cal_bruciate,
-                int(vp_in) + int(vc_in), stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+                int(vp_in) + int(vc_in), stress_eff, bb_eff, has_garmin=has_garmin, salva=True,
+                cal_gm_oggi=cal_gm, cal_hw_oggi=cal_hw
             )
         st.rerun()
 
@@ -2042,7 +2451,8 @@ if cc1.button("Chiudi Giornata", type="primary" if not chiusa else "secondary"):
     if peso_att is not None:
         calcola_previsione_domani(
             peso_att, assunte_previste, cal_bruciate, vino_tot,
-            stress_eff, bb_eff, has_garmin=has_garmin, salva=True
+            stress_eff, bb_eff, has_garmin=has_garmin, salva=True,
+            cal_gm_oggi=cal_gm, cal_hw_oggi=cal_hw
         )
     salva_gist({"chiusura_giornata": {"data": oggi_str, "attiva": True, "ora": ora_now}})
     st.rerun()
