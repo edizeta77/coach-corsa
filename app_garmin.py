@@ -2244,63 +2244,36 @@ with st.expander("Medie Peso e Grafico (dal 01/01/2027)", expanded=True):
     if not pesate_ord:
         st.info("Inserisci almeno una pesata per calcolare le medie e vedere il grafico.")
     else:
-        modalita_avg = st.radio(
-            "Modalità medie",
-            ["Storico fino alla data scelta", "Solo dal 01/01/2027 in poi"],
-            horizontal=True,
-            label_visibility="collapsed",
-            key="avg_modalita",
-        )
-        solo_nuovo_ciclo = (modalita_avg == "Solo dal 01/01/2027 in poi")
         stats_per_periodo = {}
 
-        if solo_nuovo_ciclo:
-            p_base_1gen, d_base_1gen = None, None
+        p_base_1gen, d_base_1gen = None, None
+        for d, p in pesate_ord:
+            if d == DATA_START_MEDIE:
+                d_base_1gen, p_base_1gen = d, p
+                break
+        if p_base_1gen is None:
             for d, p in pesate_ord:
-                if d == DATA_START_MEDIE:
+                if d > DATA_START_MEDIE:
                     d_base_1gen, p_base_1gen = d, p
                     break
-            if p_base_1gen is None:
-                for d, p in pesate_ord:
-                    if d > DATA_START_MEDIE:
-                        d_base_1gen, p_base_1gen = d, p
-                        break
-            if p_base_1gen is None:
-                for d, p in reversed(pesate_ord):
-                    if d < DATA_START_MEDIE:
-                        d_base_1gen, p_base_1gen = d, p
-                        break
+        if p_base_1gen is None:
+            for d, p in reversed(pesate_ord):
+                if d < DATA_START_MEDIE:
+                    d_base_1gen, p_base_1gen = d, p
+                    break
 
-            d_fine_ciclo = max(DATA_START_MEDIE, pesate_ord[-1][0])
-            for nome_p, n_gg in periodi_avg:
-                s = calcola_statistiche_periodo(pesate_ord, d_fine_ciclo, n_gg, solo_da_inizio=True)
-                s["peso_rif"] = p_base_1gen
-                s["data_rif_eff"] = d_base_1gen
-                s["diff_media"] = round(s["media"] - p_base_1gen, 2) if (s["media"] is not None and p_base_1gen is not None) else None
-                s["diff_inizio"] = round(s["punti"][-1][1] - p_base_1gen, 2) if (s["punti"] and p_base_1gen is not None) else None
-                stats_per_periodo[nome_p] = s
+        d_fine_ciclo = max(DATA_START_MEDIE, pesate_ord[-1][0])
+        for nome_p, n_gg in periodi_avg:
+            s = calcola_statistiche_periodo(pesate_ord, d_fine_ciclo, n_gg, solo_da_inizio=True)
+            s["peso_rif"] = p_base_1gen
+            s["data_rif_eff"] = d_base_1gen
+            s["diff_media"] = round(s["media"] - p_base_1gen, 2) if (s["media"] is not None and p_base_1gen is not None) else None
+            s["diff_inizio"] = round(s["punti"][-1][1] - p_base_1gen, 2) if (s["punti"] and p_base_1gen is not None) else None
+            stats_per_periodo[nome_p] = s
 
-            rif_val_txt = f"{p_base_1gen:.2f} kg" if p_base_1gen is not None else "--"
-            rif_data_txt = d_base_1gen.strftime("%d/%m/%Y") if d_base_1gen else "N/D"
-            st.caption(f"Nuovo ciclo dal 01/01/2027 • Peso base ({rif_data_txt}): **{rif_val_txt}** • Segno +/-: media del periodo rispetto al peso base.")
-        else:
-            ieri_default = max(DATA_START_MEDIE, now_it().date() - timedelta(days=1))
-            data_rif_sel = st.date_input(
-                "Data di riferimento (predefinita: ieri)",
-                value=ieri_default,
-                format="DD/MM/YYYY",
-                key="avg_data_rif",
-            )
-            for nome_p, n_gg in periodi_avg:
-                stats_per_periodo[nome_p] = calcola_statistiche_periodo(pesate_ord, data_rif_sel, n_gg, solo_da_inizio=False)
-
-            ref_s = stats_per_periodo["Settimanale"]
-            p_rif_v, d_rif_v = ref_s["peso_rif"], ref_s["data_rif_eff"]
-            if p_rif_v is not None and d_rif_v is not None:
-                nota_fallback = "" if d_rif_v == data_rif_sel else f" (nessuna pesata il {data_rif_sel.strftime('%d/%m/%Y')}, usato il {d_rif_v.strftime('%d/%m/%Y')})"
-                st.caption(f"Peso di riferimento ({d_rif_v.strftime('%d/%m/%Y')}): **{p_rif_v:.2f} kg**{nota_fallback} • Segno +/-: quanto hai preso (+) o perso (-) rispetto alla media.")
-            else:
-                st.caption("Nessuna pesata trovata fino alla data scelta.")
+        rif_val_txt = f"{p_base_1gen:.2f} kg" if p_base_1gen is not None else "--"
+        rif_data_txt = d_base_1gen.strftime("%d/%m/%Y") if d_base_1gen else "N/D"
+        st.caption(f"Dal 01/01/2027 • Peso base ({rif_data_txt}): **{rif_val_txt}** • Segno +/-: media del periodo rispetto al peso base.")
 
         periodo_scelto = st.radio(
             "Seleziona la media per il grafico",
@@ -2332,11 +2305,11 @@ with st.expander("Medie Peso e Grafico (dal 01/01/2027)", expanded=True):
         stats_sel = stats_per_periodo[periodo_scelto]
         svg_html = genera_svg_grafico_peso(stats_sel)
         if svg_html:
-            rif_lbl_leg = f"Peso rif. {stats_sel['peso_rif']:.2f} kg" if stats_sel["peso_rif"] is not None else "Peso rif. N/D"
+            rif_lbl_leg = f"Peso base {stats_sel['peso_rif']:.2f} kg" if stats_sel["peso_rif"] is not None else "Peso base N/D"
             d_ini_s = stats_sel["punti"][0][0].strftime("%d/%m/%y")
             d_fin_s = stats_sel["punti"][-1][0].strftime("%d/%m/%y")
             diff_ini_txt = f"{stats_sel['diff_inizio']:+.2f} kg" if stats_sel["diff_inizio"] is not None else "--"
-            lbl_ini = "Ultima vs 01/01" if solo_nuovo_ciclo else "Inizio→Rif"
+            lbl_ini = f"Ultima vs {d_base_1gen.strftime('%d/%m')}" if d_base_1gen else "Ultima vs 01/01"
 
             st.markdown(
                 f'<div class="vs-chart-box">'
